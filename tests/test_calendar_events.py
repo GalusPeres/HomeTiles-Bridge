@@ -237,7 +237,10 @@ class PublisherWiringTest(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(self.publishes[0][1]["state"], "unavailable")
 
   async def test_another_entry_owning_the_calendar_and_unload(self):
+    # The other entry watches the calendar too, so it keeps publishing it.
     self.bridge.hass.data["tab5_lvgl"]["state_owners"] = {("ha", "calendar.home"): "entry2"}
+    self.bridge.hass.data["tab5_lvgl"]["entries"] = {
+      "entry2": types.SimpleNamespace(tracked_entities=["calendar.home"])}
     self.bridge._schedule_calendar_refresh(["calendar.home"])
     await self.run_due()
     self.assertEqual((self.calls, self.publishes), ([], []))

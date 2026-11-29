@@ -3241,16 +3241,22 @@ class Tab5Bridge:
     state change is published once per device (e.g. 3x for three displays),
     tripling MQTT traffic and the per-update work on every display. We let
     the first entry that handles a given (ha_prefix, entity) own its
-    publishes; the others skip. Ownership is released on unload so a
-    surviving entry can reclaim it.
+    publishes; the others skip. An owner keeps it only while it still
+    watches the entity: every entry starts with every panel's releases, and a
+    panel's declaration then narrows its entry, which stops watching the
+    rest. Such an entry kept owning an entity nobody else would publish (a
+    temperature tile kept its value until its panel reconnected). Ownership
+    is also released on unload.
     """
     owners = self.hass.data[DOMAIN].setdefault("state_owners", {})
     key = (self.ha_prefix, entity_id)
     owner = owners.get(key)
-    if owner is None:
-      owners[key] = self.entry.entry_id
-      return True
-    return owner == self.entry.entry_id
+    if owner is not None and owner != self.entry.entry_id:
+      holder = self.hass.data[DOMAIN].get("entries", {}).get(owner)
+      if holder is not None and entity_id in getattr(holder, "tracked_entities", ()):
+        return False
+    owners[key] = self.entry.entry_id
+    return True
 
   async def _async_publish_entity_state(self, entity_id: str, state: State) -> None:
     if not self._owns_state_publish(entity_id):
