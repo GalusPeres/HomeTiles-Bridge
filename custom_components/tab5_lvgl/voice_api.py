@@ -485,10 +485,10 @@ class HomeTilesRoomAPI(llm.API):
     else:
       entities = scoped_for_entry(hass, entry)
       states = {entity_id: _state_text(hass, entity_id) for entity_id in entities}
-      prompt = scope_rules.build_prompt(entry_device_name(entry), entities, states,
-                                        _device_area_name(hass, llm_context.device_id))
+      area = _device_area_name(hass, llm_context.device_id)
+      prompt = scope_rules.build_prompt(entry_device_name(entry), entities, states, area)
       tools = [GetStateTool()] if entities else []
-      if len(entities) > scope_rules.MAX_PROMPT_ENTITIES:
+      if scope_rules.prompt_devices(entities, states, area)[1]:
         tools.append(FindDevicesTool())
       if any(item.can_control for item in entities.values()):
         tools += [tool() for tool in CONTROL_TOOLS]
