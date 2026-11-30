@@ -168,6 +168,7 @@ class ScopedEntity:
   area: str = ""
   aliases: Tuple[str, ...] = ()
   can_control: bool = False
+  device_class: str = ""
 
   @property
   def domain(self) -> str:
@@ -187,6 +188,7 @@ class EntityFacts:
   hidden: bool = False
   # Config or diagnostic entity (factory reset buttons, status LEDs).
   auxiliary: bool = False
+  device_class: str = ""
 
 
 def scoped_entities(scope: VoiceScope, facts: Iterable[EntityFacts]) -> Dict[str, ScopedEntity]:
@@ -211,6 +213,7 @@ def scoped_entities(scope: VoiceScope, facts: Iterable[EntityFacts]) -> Dict[str
       area=item.area_name,
       aliases=tuple(alias for alias in item.aliases if alias),
       can_control=control and domain in CONTROL_DOMAINS and domain not in NEVER_CONTROL,
+      device_class=item.device_class if isinstance(item.device_class, str) else "",
     )
   return result
 
@@ -225,10 +228,14 @@ def _fold(text: Any) -> str:
   return " ".join(text.split())
 
 
-def resolve_entity(query: Any, entities: Mapping[str, ScopedEntity], *, area: Any = None) -> ScopedEntity:
+def resolve_entity(query: Any, entities: Mapping[str, ScopedEntity], *, area: Any = None,
+                   loose: bool = False) -> ScopedEntity:
   """The scoped entity a tool argument names: an entity id, or a name or
-  alias (with the area when the name alone is ambiguous). Raises
-  VoiceRefusal when nothing or more than one entity of the lists fits."""
+  alias (with the area when the name alone is ambiguous). With loose (only
+  for reading), a name that is not exact still fits the one device whose
+  name, area, aliases and device class hold all of its words ("outdoor
+  humidity"). Raises VoiceRefusal when nothing or more than one entity of
+  the lists fits."""
   if isinstance(query, str) and query.strip() in entities:
     return entities[query.strip()]
   wanted = _fold(query)
@@ -247,6 +254,10 @@ def resolve_entity(query: Any, entities: Mapping[str, ScopedEntity], *, area: An
   matches = [item for item in entities.values() if wanted in names(item)]
   if wanted_area and len(matches) > 1:
     matches = [item for item in matches if _fold(item.area) == wanted_area] or matches
+  if not matches and loose:
+    matches = [item for item in search_entities(query, entities, limit=None) if _search_score(query, item)[0]]
+    if wanted_area and len(matches) > 1:
+      matches = [item for item in matches if _fold(item.area) == wanted_area] or matches
   if len(matches) == 1:
     return matches[0]
   if not matches:
@@ -261,14 +272,54 @@ _FILLER = frozenset({"the", "a", "an", "my", "in", "on", "of", "please", "light"
                      "lamps", "switch", "device", "one"})
 
 
+# Words people use for the same thing; both sides of a comparison fold to
+# the right-hand word.
+_SYNONYMS = {"outside": "outdoor", "exterior": "outdoor", "inside": "indoor", "interior": "indoor",
+             "temp": "temperature"}
+
+
 def _words(*texts: Any) -> frozenset:
   words = set()
   for text in texts:
     for word in _fold(text).split():
       if len(word) > 3 and word.endswith("s"):
         word = word[:-1]
-      words.add(word)
+      words.add(_SYNONYMS.get(word, word))
   return frozenset(words)
+
+
+# Question words that name no device ("what is the outdoor humidity").
+_QUESTION = frozenset({"what", "whats", "is", "it", "how", "much", "many", "current", "now", "tell", "me",
+                       "value", "level", "reading", "state", "status"})
+
+
+def _entity_words(item: ScopedEntity) -> frozenset:
+  return _words(item.name, item.area, *item.aliases, item.entity_id.split(".", 1)[-1].replace("_", " "),
+                item.device_class.replace("_", " "))
+
+
+def _search_score(query: Any, item: ScopedEntity) -> Tuple[bool, int]:
+  """(every asked word fits, how many fit) for one device."""
+  wanted = _words(query) - _FILLER - _QUESTION
+  if not wanted:
+    return False, 0
+  hits = len(wanted & _entity_words(item))
+  return hits == len(wanted), hits
+
+
+def search_entities(query: Any, entities: Mapping[str, ScopedEntity], *, limit: Optional[int] = 10,
+                    area: str = "") -> List[ScopedEntity]:
+  """The panel's devices that fit the words of a query, best first: those
+  holding every word, then by how many words fit, the panel's own area
+  first."""
+  scored = []
+  for item in entities.values():
+    full, hits = _search_score(query, item)
+    if hits:
+      scored.append((not full, -hits, item.area != area, item.name.casefold(), item))
+  scored.sort(key=lambda row: row[:4])
+  found = [row[-1] for row in scored]
+  return found if limit is None else found[:limit]
 
 
 def _name_score(spoken: frozenset, name: str, area: str, aliases: Sequence[str]) -> int:
@@ -580,13 +631,15 @@ def build_prompt(panel_name: str, entities: Mapping[str, ScopedEntity],
     lines.append("No devices are released for this panel.")
     return "\n".join(lines)
   lines.append("Devices (name; entity_id; area; access; state):")
-  ordered = sorted(entities.values(), key=lambda item: (not item.can_control, item.area, item.name.casefold()))
+  ordered = sorted(entities.values(), key=lambda item: (bool(area) and item.area != area, not item.can_control,
+                                                       item.area, item.name.casefold()))
   for item in ordered[:MAX_PROMPT_ENTITIES]:
     state = states.get(item.entity_id)
     lines.append(f"- {item.name}; {item.entity_id}; {item.area or '-'}; "
                  f"{'control' if item.can_control else 'read'}; {state if state is not None else 'unavailable'}")
   if len(ordered) > MAX_PROMPT_ENTITIES:
-    lines.append(f"({len(ordered) - MAX_PROMPT_ENTITIES} more devices; ask the get_state tool by name.)")
+    lines.append(f"({len(ordered) - MAX_PROMPT_ENTITIES} more devices are not listed; find them with the"
+                 " find_devices tool before saying a device is not available.)")
   return "\n".join(lines)
 
 
