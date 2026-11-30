@@ -108,6 +108,54 @@ class ResolveTests(unittest.TestCase):
                 self.resolve(empty)
 
 
+class BigListTests(unittest.TestCase):
+    """Lists too long for the prompt: reading finds a device by its words."""
+
+    def entities(self):
+        items = [
+            SCOPE.ScopedEntity("sensor.yard_t", "Front Yard Temperature", "Front Yard", device_class="temperature"),
+            SCOPE.ScopedEntity("sensor.yard_h", "Front Yard Humidity", "Front Yard", device_class="humidity"),
+            SCOPE.ScopedEntity("sensor.office_multi_h", "Multisensor", "Office", device_class="humidity"),
+            SCOPE.ScopedEntity("sensor.office_multi_t", "Multisensor Temp", "Office", device_class="temperature"),
+            SCOPE.ScopedEntity("light.office", "Desk", "Office", can_control=True),
+        ]
+        return {item.entity_id: item for item in items}
+
+    def test_search_by_words_and_device_class(self):
+        entities = self.entities()
+        found = SCOPE.search_entities("what is the office humidity", entities)
+        self.assertEqual(found[0].entity_id, "sensor.office_multi_h", "Area + device class")
+        self.assertEqual(SCOPE.search_entities("outdoor temperature", {
+            "sensor.out": SCOPE.ScopedEntity("sensor.out", "Outside Temp", "", device_class="temperature"),
+        })[0].entity_id, "sensor.out", "outside/outdoor and temp/temperature fold together")
+        self.assertEqual([item.entity_id for item in SCOPE.search_entities("humidity", entities, area="Office")],
+                         ["sensor.office_multi_h", "sensor.yard_h"], "Own area first")
+        self.assertEqual(SCOPE.search_entities("what is the", entities), [])
+        self.assertEqual(len(SCOPE.search_entities("sensor", {f"sensor.s{i}": SCOPE.ScopedEntity(f"sensor.s{i}", "Sensor")
+                                                                for i in range(30)})), 10, "Bounded")
+
+    def test_loose_lookup_only_for_reading(self):
+        entities = self.entities()
+        self.assertEqual(SCOPE.resolve_entity("office humidity", entities, loose=True).entity_id,
+                         "sensor.office_multi_h")
+        self.assertEqual(SCOPE.resolve_entity("front yard temp", entities, loose=True).entity_id, "sensor.yard_t")
+        with self.assertRaisesRegex(SCOPE.VoiceRefusal, "more than one"):
+            SCOPE.resolve_entity("humidity", entities, loose=True)
+        self.assertEqual(SCOPE.resolve_entity("humidity", entities, loose=True, area="office").entity_id,
+                         "sensor.office_multi_h")
+        with self.assertRaisesRegex(SCOPE.VoiceRefusal, "not something"):
+            SCOPE.resolve_entity("office humidity", entities)
+        with self.assertRaisesRegex(SCOPE.VoiceRefusal, "not something"):
+            SCOPE.resolve_entity("garage humidity", entities, loose=True)
+
+    def test_prompt_puts_the_own_area_first_and_points_at_search(self):
+        entities = {f"light.k{i}": scoped(f"K{i}", f"light.k{i}", "Kitchen") for i in range(SCOPE.MAX_PROMPT_ENTITIES)}
+        entities["sensor.office_h"] = scoped("Humidity", "sensor.office_h", "Office", control=False)
+        prompt = SCOPE.build_prompt("Office panel", entities, {"sensor.office_h": "45 %"}, "Office")
+        self.assertIn("- Humidity; sensor.office_h; Office; read; 45 %", prompt, "Kept although it is read only")
+        self.assertIn("find_devices", prompt)
+
+
 class SpokenNameTests(unittest.TestCase):
     """The model must not swap a named device for a similar allowed one."""
 
@@ -613,6 +661,31 @@ class ApiWiringTests(unittest.TestCase):
                              command="start").error, "Outside the lists")
         self.assertEqual(self.hass.services.calls,
                          [("timer", "start", {"entity_id": "timer.kids", "duration": "00:10:00"})])
+
+    def test_big_lists_get_a_search_tool(self):
+        names = {tool.name for tool in self.instance("dev_kids").tools}
+        self.assertNotIn("tab5_lvgl__find_devices", names, "Short lists fit the prompt")
+        for i in range(self.api_module.scope_rules.MAX_PROMPT_ENTITIES):
+            entity_id = f"sensor.kids_{i}"
+            self.hass._states[entity_id] = State(entity_id, str(i), f"Kids sensor {i}")
+            self.hass.registries["entity_registry"].items[entity_id] = RegEntry(
+                area_id="kids", device_id=None, labels=set(), aliases=set(), hidden_by=None)
+        kids = self.instance("dev_kids")
+        find = self.tool(kids, "find_devices")
+        result = call(find, self.hass, "dev_kids", query="outside temperature")
+        self.assertEqual(result.data["devices"][0]["entity_id"], "sensor.outside")
+        self.assertEqual(result.data["devices"][0]["state"], "4.5 °C")
+        self.assertTrue(all(item["entity_id"] != "light.kitchen"
+                            for item in call(find, self.hass, "dev_kids", query="kitchen light").data["devices"]),
+                        "Search stays inside the lists")
+        get_state = self.tool(kids, "get_state")
+        self.assertEqual(call(get_state, self.hass, "dev_kids", entity="outdoor temperature").data["state"], "4.5")
+        self.assertEqual(self.hass.services.calls, [])
+
+    def test_loose_names_never_switch(self):
+        turn_on = self.tool(self.instance("dev_kids"), "turn_on")
+        self.assertTrue(call(turn_on, self.hass, "dev_kids", entity="light kids").error, "Control needs an exact name")
+        self.assertEqual(self.hass.services.calls, [])
 
     def test_start_timer_has_no_end_command(self):
         timer = self.tool(self.instance("dev_kids"), "HassStartTimer")
