@@ -122,6 +122,7 @@ def _entity_facts(hass: HomeAssistant, wanted: scope_rules.VoiceScope) -> List[E
       aliases=tuple(alias for alias in (entry.aliases or ()) if isinstance(alias, str)),
       hidden=entry.hidden_by is not None,
       auxiliary=getattr(entry, "entity_category", None) is not None,
+      device_class=str(state.attributes.get("device_class") or ""),
     ))
   return facts
 
@@ -168,7 +169,7 @@ class _ScopedTool(llm.Tool):
     try:
       facts, entities = scoped_facts_for_entry(hass, entry)
       item = scope_rules.resolve_entity(args.get("entity") or args.get("spoken_name"), entities,
-                                        area=args.get("area"))
+                                        area=args.get("area"), loose=self.read_only)
       if not self.read_only:
         # Reading a near match does no harm; switching one does.
         scope_rules.check_spoken_name(args.get("spoken_name"), item, facts, entities)
@@ -332,6 +333,42 @@ class _TimerTool(llm.IntentTool):
     return await super().async_call(hass, tool_input, llm_context)
 
 
+class FindDevicesTool(llm.Tool):
+  """Search the speaking panel's lists by words, for lists too long for the
+  prompt."""
+
+  name = f"{TOOL_PREFIX}find_devices"
+  description = ("Find devices of this panel by words, such as 'outdoor humidity' or 'kitchen lights'. "
+                 "Returns matching devices with entity_id, area, access and state.")
+  parameters = vol.Schema({vol.Required("query", description="Words that describe the device."): str})
+
+  def __init__(self) -> None:
+    _annotate(self, read_only=True)
+
+  async def async_call(self, hass: HomeAssistant, tool_input: Any, llm_context: Any) -> Any:
+    args = dict(tool_input.tool_args or {})
+    entry = panel_entry_for_device(hass, llm_context.device_id)
+    entities = scoped_for_entry(hass, entry)
+    found = scope_rules.search_entities(args.get("query"), entities,
+                                        area=_device_area_name(hass, llm_context.device_id))
+    return _result({"devices": [
+      {"name": item.name, "entity_id": item.entity_id, "area": item.area or None,
+       "access": "control" if item.can_control else "read", "state": _state_text(hass, item.entity_id)}
+      for item in found
+    ]})
+
+
+@callback
+def _state_text(hass: HomeAssistant, entity_id: str) -> Optional[str]:
+  """A state with its unit ("4.5 °C"), or None when there is none."""
+  state = hass.states.get(entity_id)
+  if state is None:
+    return None
+  unit = state.attributes.get("unit_of_measurement")
+  return f"{state.state} {unit}" if isinstance(unit, str) and unit and state.state not in ("unavailable", "unknown") \
+    else state.state
+
+
 class _OwnTimerTool(llm.Tool):
   """A timer tool that sees only the timers the speaking panel started."""
 
@@ -447,11 +484,12 @@ class HomeTilesRoomAPI(llm.API):
       tools: List[Any] = []
     else:
       entities = scoped_for_entry(hass, entry)
-      states = {entity_id: (state.state if (state := hass.states.get(entity_id)) else None)
-                for entity_id in entities}
+      states = {entity_id: _state_text(hass, entity_id) for entity_id in entities}
       prompt = scope_rules.build_prompt(entry_device_name(entry), entities, states,
                                         _device_area_name(hass, llm_context.device_id))
       tools = [GetStateTool()] if entities else []
+      if len(entities) > scope_rules.MAX_PROMPT_ENTITIES:
+        tools.append(FindDevicesTool())
       if any(item.can_control for item in entities.values()):
         tools += [tool() for tool in CONTROL_TOOLS]
       if llm_context.device_id and _supports_timers(hass, llm_context.device_id):
