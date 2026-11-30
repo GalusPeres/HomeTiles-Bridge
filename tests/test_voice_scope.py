@@ -151,9 +151,19 @@ class BigListTests(unittest.TestCase):
     def test_prompt_puts_the_own_area_first_and_points_at_search(self):
         entities = {f"light.k{i}": scoped(f"K{i}", f"light.k{i}", "Kitchen") for i in range(SCOPE.MAX_PROMPT_ENTITIES)}
         entities["sensor.office_h"] = scoped("Humidity", "sensor.office_h", "Office", control=False)
+        entities["sensor.out"] = SCOPE.ScopedEntity("sensor.out", "Outside", "", named=True)
         prompt = SCOPE.build_prompt("Office panel", entities, {"sensor.office_h": "45 %"}, "Office")
         self.assertIn("- Humidity; sensor.office_h; Office; read; 45 %", prompt, "Kept although it is read only")
+        self.assertLess(prompt.index("sensor.out"), prompt.index("sensor.office_h"), "Single entities first")
         self.assertIn("find_devices", prompt)
+        shown, left_out = SCOPE.prompt_devices(entities, {}, "Office")
+        self.assertEqual(len(shown), SCOPE.MAX_PROMPT_ENTITIES)
+        self.assertEqual(left_out, len(entities) - SCOPE.MAX_PROMPT_ENTITIES)
+        self.assertLessEqual(sum(len(line) + 1 for line in shown), SCOPE.MAX_PROMPT_CHARS + 200)
+        long_names = {f"light.l{i}": scoped("L" * 200, f"light.l{i}") for i in range(30)}
+        shown, left_out = SCOPE.prompt_devices(long_names, {})
+        self.assertLessEqual(sum(len(line) + 1 for line in shown), SCOPE.MAX_PROMPT_CHARS, "Character budget")
+        self.assertGreater(left_out, 0)
 
 
 class SpokenNameTests(unittest.TestCase):
@@ -339,7 +349,7 @@ class PlanTests(unittest.TestCase):
         self.assertIn("- Outside; sensor.out; -; read; unavailable", prompt)
         self.assertIn("No devices", SCOPE.build_prompt("P", {}, {}))
         many = {f"light.l{i}": scoped(f"L{i}", f"light.l{i}") for i in range(SCOPE.MAX_PROMPT_ENTITIES + 5)}
-        self.assertIn("(5 more devices", SCOPE.build_prompt("P", many, {}))
+        self.assertIn("may use 5 more devices", SCOPE.build_prompt("P", many, {}))
 
 
 # ---------------------------------------------------------------------------

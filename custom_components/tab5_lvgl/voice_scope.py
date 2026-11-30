@@ -52,9 +52,14 @@ ON_OFF_DOMAINS = frozenset({
 ACTIVATE_SERVICES = {"scene": "turn_on", "script": "turn_on", "button": "press", "input_button": "press"}
 CONTROL_DOMAINS = ON_OFF_DOMAINS | frozenset({"cover", "valve", "timer"}) | frozenset(ACTIVATE_SERVICES)
 
-# More entities than this in one panel's lists are cut from the prompt (the
-# tools still check the full lists); a small model needs a short prompt.
-MAX_PROMPT_ENTITIES = 120
+# The prompt lists at most this many devices in about this many characters.
+# A whole area can hold hundreds of entities; listed in full they overflow a
+# small model's context (Ollama's default 4096 tokens), and the model then
+# loses the start of the prompt and answers without the list. Devices left
+# out stay reachable: the find_devices tool looks them up by words, and
+# every tool still checks the full lists.
+MAX_PROMPT_ENTITIES = 40
+MAX_PROMPT_CHARS = 3000
 
 # Home Assistant feature bits.
 COVER_OPEN, COVER_CLOSE, COVER_SET_POSITION, COVER_STOP = 1, 2, 4, 8
@@ -169,6 +174,8 @@ class ScopedEntity:
   aliases: Tuple[str, ...] = ()
   can_control: bool = False
   device_class: str = ""
+  # Picked one by one rather than through an area or a label.
+  named: bool = False
 
   @property
   def domain(self) -> str:
@@ -214,6 +221,7 @@ def scoped_entities(scope: VoiceScope, facts: Iterable[EntityFacts]) -> Dict[str
       aliases=tuple(alias for alias in item.aliases if alias),
       can_control=control and domain in CONTROL_DOMAINS and domain not in NEVER_CONTROL,
       device_class=item.device_class if isinstance(item.device_class, str) else "",
+      named=by_name,
     )
   return result
 
@@ -613,15 +621,44 @@ def state_summary(item: ScopedEntity, state: Optional[str], attributes: Mapping[
   return result
 
 
+def _prompt_order(entities: Mapping[str, ScopedEntity], area: str) -> List[ScopedEntity]:
+  """Devices picked one by one first, then the panel's own area, then the
+  devices it may control, then the rest."""
+  here = _fold(area)
+  return sorted(entities.values(), key=lambda item: (
+    not item.named, not (here and _fold(item.area) == here), not item.can_control,
+    item.area.casefold(), item.name.casefold()))
+
+
+def _device_line(item: ScopedEntity, state: Optional[str]) -> str:
+  return (f"- {item.name}; {item.entity_id}; {item.area or '-'}; "
+          f"{'control' if item.can_control else 'read'}; {state if state is not None else 'unavailable'}")
+
+
+def prompt_devices(entities: Mapping[str, ScopedEntity], states: Mapping[str, Optional[str]],
+                   area: str = "") -> Tuple[List[str], int]:
+  """The device lines that fit the prompt and how many devices are left out."""
+  lines: List[str] = []
+  used = 0
+  ordered = _prompt_order(entities, area)
+  for item in ordered:
+    line = _device_line(item, states.get(item.entity_id))
+    if len(lines) >= MAX_PROMPT_ENTITIES or used + len(line) > MAX_PROMPT_CHARS:
+      break
+    lines.append(line)
+    used += len(line) + 1
+  return lines, len(ordered) - len(lines)
+
+
 def build_prompt(panel_name: str, entities: Mapping[str, ScopedEntity],
                  states: Mapping[str, Optional[str]], area: str = "") -> str:
   """The API's prompt: what this panel's voice may use, with live states."""
   lines = [
     f"You are the voice assistant of the HomeTiles panel '{panel_name}'"
     + (f" in the area '{area}'" if area else "") + ".",
-    "You may only use the Home Assistant devices listed below; everything else in the home is off limits,"
+    "You may only use the Home Assistant devices of this panel; everything else in the home is off limits,"
     " so say you cannot do that instead of guessing.",
-    "Pass the entity_id from the list to the tools, and the device name in the user's own words as"
+    "Pass the entity_id to the tools, and the device name in the user's own words as"
     " spoken_name. Never use a different device in place of one the user named.",
     "'control' devices can be changed, 'read' devices can only be reported.",
   ]
@@ -630,16 +667,13 @@ def build_prompt(panel_name: str, entities: Mapping[str, ScopedEntity],
   if not entities:
     lines.append("No devices are released for this panel.")
     return "\n".join(lines)
+  shown, left_out = prompt_devices(entities, states, area)
   lines.append("Devices (name; entity_id; area; access; state):")
-  ordered = sorted(entities.values(), key=lambda item: (bool(area) and item.area != area, not item.can_control,
-                                                       item.area, item.name.casefold()))
-  for item in ordered[:MAX_PROMPT_ENTITIES]:
-    state = states.get(item.entity_id)
-    lines.append(f"- {item.name}; {item.entity_id}; {item.area or '-'}; "
-                 f"{'control' if item.can_control else 'read'}; {state if state is not None else 'unavailable'}")
-  if len(ordered) > MAX_PROMPT_ENTITIES:
-    lines.append(f"({len(ordered) - MAX_PROMPT_ENTITIES} more devices are not listed; find them with the"
-                 " find_devices tool before saying a device is not available.)")
+  lines += shown
+  if left_out:
+    lines.append(f"This panel may use {left_out} more devices that are not listed here. When the user names a"
+                 " device that is not listed, call find_devices with the user's words first, then use the"
+                 " entity_id it returns.")
   return "\n".join(lines)
 
 
