@@ -39,6 +39,9 @@ NEXT_FRAME_S = RR.SOURCES[0].step_s + 1
 HOME_DE = (50.9123, 9.5678)  # inside the DWD's area
 HOME_AT = (47.5612, 13.3456)  # outside it
 HOME_US = (40.7128, -74.0060)
+HOME_RU = (56.0312, 35.9687)  # where RainViewer has no radar (issue #21)
+COVERAGE = "https://tilecache.rainviewer.com/v2/coverage/"
+RADAR_FRAMES = "https://tilecache.rainviewer.com/v2/radar/"
 
 
 def png(color=(0, 0, 255, 255), size=(512, 512)):
@@ -208,6 +211,60 @@ class ParsingTests(unittest.TestCase):
     self.assertNotIn("TIME=", RR.wms_image_url(nasa, RR.make_view(*HOME_AT), None))
 
 
+class CoverageTests(unittest.TestCase):
+  """RainViewer's coverage picture: opaque black without radar, clear with it,
+  a 1 px opaque black line on the border (as served on 2026-12-03)."""
+
+  def coverage(self, covered_left=True):
+    image = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    for x in range(512):
+      for y in range(512):
+        if (x >= 256 + 40) == covered_left:
+          image.putpixel((x, y), (0, 0, 0, 255))
+    for y in range(512):
+      image.putpixel((256, y), (0, 0, 0, 255))  # a border line through the centre
+    output = BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+  def test_clear_is_radar_and_black_is_none(self):
+    view = RR.make_view(*HOME_RU)
+    self.assertTrue(RR.radar_at_home(png((0, 0, 0, 0)), view))
+    self.assertFalse(RR.radar_at_home(png((0, 0, 0, 255)), view))
+
+  def test_only_black_counts_as_no_radar(self):
+    self.assertTrue(RR.radar_at_home(png((0, 0, 255, 255)), RR.make_view(*HOME_RU)))
+
+  def test_the_home_mark_decides_not_the_picture(self):
+    view = RR.make_view(*HOME_AT)
+    self.assertTrue(RR.radar_at_home(self.coverage(covered_left=True), view), "home clear, the east black")
+    self.assertFalse(RR.radar_at_home(self.coverage(covered_left=False), view), "home black, the east clear")
+
+  def test_a_border_line_at_home_is_not_a_missing_radar(self):
+    image = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    view = RR.make_view(*HOME_AT)
+    x, y = RR.project(view, view.home_lat, view.home_lon)
+    column = int(256 + (x - RR.PICTURE_WIDTH / 2) / RR.SCALE)
+    for row in range(512):
+      image.putpixel((column, row), (0, 0, 0, 255))
+    output = BytesIO()
+    image.save(output, format="PNG")
+    self.assertTrue(RR.radar_at_home(output.getvalue(), view))
+
+  def test_what_is_no_picture_is_unknown(self):
+    view = RR.make_view(*HOME_RU)
+    self.assertIsNone(RR.radar_at_home(b"<html>sorry</html>", view))
+    self.assertIsNone(RR.radar_at_home(png(size=(3, 3)), view))
+
+  def test_the_coverage_comes_from_the_frames_host_for_the_rounded_place(self):
+    url = RR.coverage_url("https://tilecache.rainviewer.com/v2/radar/abc/512/6/56.0/36.0/2/1_1.png",
+                          RR.make_view(*HOME_RU))
+    self.assertEqual(url, "https://tilecache.rainviewer.com/v2/coverage/0/512/6/56.0/36.0/0/0_0.png")
+    self.assertTrue(RR.SOURCES[0].coverage)
+    self.assertFalse(any(source.coverage for source in RR.SOURCES[1:]))
+    self.assertFalse(RR.custom_source("https://example.org/maps.json").coverage)
+
+
 class ServiceTests(unittest.IsolatedAsyncioTestCase):
   async def test_nothing_is_loaded_before_somebody_asks(self):
     network = Network(working_rainviewer())
@@ -248,12 +305,13 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
     radar = make_radar(network, clock=clock)
     await radar.async_picture()
     await settle(radar)
-    self.assertEqual(network.count("https://tilecache.rainviewer.com/"), 2)
+    self.assertEqual(network.count(RADAR_FRAMES), 2)
     clock.now += NEXT_FRAME_S
     await radar.async_picture()
     await settle(radar)
     self.assertEqual(network.count(LIST_URL), 2)
-    self.assertEqual(network.count("https://tilecache.rainviewer.com/"), 2)
+    self.assertEqual(network.count(RADAR_FRAMES), 2)
+    self.assertEqual(network.count(COVERAGE), 1)
 
   async def test_the_history_loads_behind_the_first_picture(self):
     gate = asyncio.Event()
@@ -373,6 +431,49 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
     with self.assertLogs(RR._LOGGER, "WARNING"):
       await radar.async_picture()
     self.assertEqual(radar.picture.source, "nasa")
+
+  # Issue #21: RainViewer answers with empty frames where it has no radar
+  # (Russia); its coverage picture is opaque black there, and the next source
+  # draws.
+  async def test_where_rainviewer_has_no_radar_the_next_source_draws(self):
+    nasa = RR.SOURCES[-1]
+    network = Network({COVERAGE: png((0, 0, 0, 255)), **working_rainviewer(),
+                       nasa.url + "?service": capabilities(nasa.layer),
+                       nasa.url + "?SERVICE": png(size=(RR.PICTURE_WIDTH, RR.PICTURE_HEIGHT))})
+    radar = make_radar(network, home=HOME_RU)
+    with self.assertLogs(RR._LOGGER, "INFO") as logs:
+      await radar.async_picture()
+    self.assertEqual(radar.picture.source, "nasa")
+    self.assertEqual(network.count(RADAR_FRAMES), 0, "no empty RainViewer frame is drawn")
+    self.assertTrue(any("rainviewer has no radar at this place" in line for line in logs.output))
+    # The coverage is the rounded place, like the frames.
+    self.assertIn(f"{COVERAGE}0/512/6/56.0/36.0/0/0_0.png", network.requests)
+
+  async def test_the_coverage_is_read_once_a_day_per_place(self):
+    network = Network({COVERAGE: png((0, 0, 0, 0)), **working_rainviewer()})
+    clock = Clock()
+    radar = make_radar(network, clock=clock)
+    await radar.async_picture()
+    await settle(radar)
+    self.assertEqual(radar.picture.source, "rainviewer")
+    clock.now += NEXT_FRAME_S
+    network.answers[LIST_URL] = frame_list(1793869800 + 600)
+    await radar.async_picture()
+    await settle(radar)
+    self.assertEqual(network.count(LIST_URL), 2)
+    self.assertEqual(network.count(COVERAGE), 1, "known for the day")
+    clock.now += RR.COVERAGE_RECHECK_S
+    network.answers[LIST_URL] = frame_list(int(clock.now) - 5)
+    await radar.async_picture()
+    await settle(radar)
+    self.assertEqual(network.count(COVERAGE), 2, "asked again after a day")
+
+  async def test_a_coverage_that_cannot_be_read_keeps_rainviewer(self):
+    for answer in (b"<html>sorry</html>", None, RuntimeError("boom")):
+      network = Network({COVERAGE: answer, **working_rainviewer()})
+      radar = make_radar(network)
+      await radar.async_picture()
+      self.assertEqual(radar.picture.source, "rainviewer", repr(answer))
 
   async def test_a_broken_answer_from_the_first_source_falls_over_too(self):
     nasa = RR.SOURCES[-1]

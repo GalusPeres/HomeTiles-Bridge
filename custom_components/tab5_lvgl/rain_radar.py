@@ -3,7 +3,8 @@
 Nobody configures anything: the picture is drawn for a place (Home Assistant's
 home, a zone or coordinates). While a panel uses the place the Bridge collects its
 frames by itself; otherwise only when somebody shows it. Sources are data and are
-tried in order, so one that fails falls over to the next by itself:
+tried in order, so one that fails falls over to the next by itself, and so does
+RainViewer where its coverage picture shows no radar at home:
 
 - "list": a frame list like RainViewer's, worldwide and current;
 - "wms": the OGC Web Map Service standard. Another service of this kind needs
@@ -78,6 +79,18 @@ FIRST_WAIT_S = 8.0
 FILL_TELL_EVERY = 3
 LIST_MAX_BYTES = 256 * 1024
 IMAGE_MAX_BYTES = 2 * 1024 * 1024
+# RainViewer's coverage picture (on the host of its frames) is opaque black
+# where it has no radar. Read once a day per place; without radar at home the
+# next source draws (issue #21: an empty map in Russia, where RainViewer has no
+# radar but answers with empty frames). A coverage it cannot read is asked
+# again within the hour and changes nothing meanwhile.
+COVERAGE_RECHECK_S = 24 * 3600.0
+COVERAGE_RETRY_S = 3600.0
+COVERAGE_MAX_BYTES = 512 * 1024
+# The square of source pixels around the home mark that decides, and the
+# share of it that must be opaque black.
+COVERAGE_PROBE = 2
+COVERAGE_DARK = 40
 CAPABILITIES_MAX_BYTES = 8 * 1024 * 1024
 
 OVERLAY_OPACITY = 0.85
@@ -102,10 +115,14 @@ class Source(NamedTuple):
   area: Optional[Tuple[float, float, float, float]] = None
   # Seconds between its frames when it publishes on a fixed step.
   step_s: float = 0.0
+  # A list source with RainViewer's coverage picture (coverage_url): left out
+  # where it has no radar at home.
+  coverage: bool = False
 
 
 SOURCES: Tuple[Source, ...] = (
-  Source("rainviewer", "list", "https://api.rainviewer.com/public/weather-maps.json", "RainViewer", step_s=600.0),
+  Source("rainviewer", "list", "https://api.rainviewer.com/public/weather-maps.json", "RainViewer", step_s=600.0,
+         coverage=True),
   Source("dwd", "wms", "https://maps.dwd.de/geoserver/dwd/Radar_rv_product_1x1km_ger/ows", "DWD",
          layer="Radar_rv_product_1x1km_ger", area=(5.5, 47.0, 15.5, 55.2)),
   # Worldwide and run by a public agency, but several hours behind: the last
@@ -208,6 +225,44 @@ def frame_image_url(prefix: str, view: View) -> str:
   """One image centred on the rounded location: 512 pixels, the universal
   blue colour scheme (the only one left to free use), smoothed, with snow."""
   return f"{prefix}/{SOURCE_SIZE}/{ZOOM}/{view.lat:.{COORDINATE_DECIMALS}f}/{view.lon:.{COORDINATE_DECIMALS}f}/2/1_1.png"
+
+
+def coverage_url(frame_url: str, view: View) -> str:
+  """RainViewer's coverage picture for the place, on the host of its frames:
+  the same size, zoom and rounded centre as the frame."""
+  parts = urlsplit(frame_url)
+  return (f"{parts.scheme}://{parts.netloc}/v2/coverage/0/{SOURCE_SIZE}/{ZOOM}/"
+          f"{view.lat:.{COORDINATE_DECIMALS}f}/{view.lon:.{COORDINATE_DECIMALS}f}/0/0_0.png")
+
+
+def radar_at_home(data: bytes, view: View) -> Optional[bool]:
+  """False when the coverage picture is opaque black around the home mark (no
+  radar there), True when it is not, None when it cannot be read."""
+  from PIL import Image
+
+  try:
+    with Image.open(BytesIO(data)) as source:
+      image = source.convert("RGBA")
+  except Exception:  # Not a picture: unknown, never "no radar".
+    return None
+  width, height = image.size
+  if width < 2 * COVERAGE_PROBE + 1 or height < 2 * COVERAGE_PROBE + 1:
+    return None
+  # The home mark in the coverage picture's pixels (a source image of
+  # SOURCE_SIZE, which the picture shows SCALE times larger).
+  x, y = project(view, view.home_lat, view.home_lon)
+  px = int(width / 2 + (x - PICTURE_WIDTH / 2) * width / (SOURCE_SIZE * SCALE))
+  py = int(height / 2 + (y - PICTURE_HEIGHT / 2) * height / (SOURCE_SIZE * SCALE))
+  px = max(COVERAGE_PROBE, min(width - 1 - COVERAGE_PROBE, px))
+  py = max(COVERAGE_PROBE, min(height - 1 - COVERAGE_PROBE, py))
+  dark = total = 0
+  for yy in range(py - COVERAGE_PROBE, py + COVERAGE_PROBE + 1):
+    for xx in range(px - COVERAGE_PROBE, px + COVERAGE_PROBE + 1):
+      red, green, blue, alpha = image.getpixel((xx, yy))
+      total += 1
+      if alpha >= 200 and max(red, green, blue) <= COVERAGE_DARK:
+        dark += 1
+  return dark * 2 <= total
 
 
 def capabilities_url(source: Source) -> str:
@@ -445,6 +500,8 @@ class RainRadar:
     self._failed = False
     self._listeners: List[Callable[[], None]] = []
     self._stamped: Dict[int, bytes] = {}
+    # Per source and place: (asked again after, radar at home) (_async_has_radar).
+    self._coverage: Dict[str, Tuple[float, bool]] = {}
 
   @property
   def picture(self) -> Optional[Picture]:
@@ -596,6 +653,8 @@ class RainRadar:
       return False
     key = series_key(source, view)
     newest, newest_url = listing[-1]
+    if source.coverage and not await self._async_has_radar(source, view, newest_url):
+      return False
     if self._store.series != key or self._store.tag_at(slot_of(newest)) is None:
       jpeg = await self._async_render(source, view, newest_url)
       if jpeg is None:
@@ -617,6 +676,30 @@ class RainRadar:
       # Behind the newest picture, so nobody waits for the whole history.
       self._fill_task = asyncio.get_running_loop().create_task(self._async_fill(source, view, missing))
     return True
+
+  async def _async_has_radar(self, source: Source, view: View, frame_url: str) -> bool:
+    """Whether the source has radar at home (its coverage picture, read once a
+    day per place). Unknown counts as yes: a failed check never hides a source
+    that works."""
+    key = series_key(source, view)
+    now = self._clock()
+    known = self._coverage.get(key)
+    if known is not None and now < known[0]:
+      return known[1]
+    try:
+      data = await self._fetch(coverage_url(frame_url, view), COVERAGE_MAX_BYTES)
+      covered = await self._run_blocking(radar_at_home, data, view) if data else None
+    except asyncio.CancelledError:
+      raise
+    except Exception:  # A coverage that cannot be read changes nothing.
+      covered = None
+    if covered is None:
+      self._coverage[key] = (now + COVERAGE_RETRY_S, True)
+      return True
+    self._coverage[key] = (now + COVERAGE_RECHECK_S, covered)
+    if not covered:
+      _LOGGER.info("HomeTiles rain radar: %s has no radar at this place; the next source draws", source.id)
+    return covered
 
   async def _async_render(self, source: Source, view: View, url: str) -> Optional[bytes]:
     overlay = await self._fetch(url, IMAGE_MAX_BYTES)
