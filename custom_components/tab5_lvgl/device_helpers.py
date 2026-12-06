@@ -68,16 +68,32 @@ def entry_device_name(entry: ConfigEntry) -> str:
     return "HomeTiles Panel"
 
 
-def entry_device_info(entry: ConfigEntry) -> DeviceInfo:
+def entry_device_fields(entry: ConfigEntry) -> Dict[str, Any]:
+    """The panel's device as plain values, for the device registry.
+
+    Manufacturer and model are only there once the panel has told them. Code
+    that needs a single value takes it from here: a DeviceInfo is not read like
+    a dict (Home Assistant 2026.12 warns about it, 2027.12 stops supporting it).
+    """
     data = _merged_entry_data(entry)
-    device_id = entry_device_id(entry)
-    manufacturer = data.get(CONF_MANUFACTURER) or None
-    model = data.get(CONF_MODEL) or None
+    fields: Dict[str, Any] = {
+        "identifiers": {(DOMAIN, entry_device_id(entry))},
+        "name": entry_device_name(entry),
+    }
+    for key, conf in (("manufacturer", CONF_MANUFACTURER), ("model", CONF_MODEL)):
+        value = data.get(conf)
+        if value:
+            fields[key] = value
+    return fields
+
+
+def entry_device_info(entry: ConfigEntry) -> DeviceInfo:
+    fields = entry_device_fields(entry)
     return DeviceInfo(
-        identifiers={(DOMAIN, device_id)},
-        name=entry_device_name(entry),
-        manufacturer=manufacturer,
-        model=model,
+        identifiers=fields["identifiers"],
+        name=fields["name"],
+        manufacturer=fields.get("manufacturer"),
+        model=fields.get("model"),
     )
 
 

@@ -266,7 +266,7 @@ from .camera_stream import (
   CAMERA_STREAM_WIDTH,
   CameraStreamManager,
 )
-from .device_helpers import entry_device_id, entry_device_info, entry_device_name
+from .device_helpers import entry_device_fields, entry_device_id, entry_device_name
 from .device_registry_helpers import find_entry_device, is_stale_device_entry
 from .capabilities import (
   CAPABILITIES,
@@ -1013,17 +1013,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
   if is_bridge_entry(entry):
     return await _async_setup_bridge_entry(hass, entry)
   device_reg = dr.async_get(hass)
-  dev_info = entry_device_info(entry)
-  kwargs = {
-    "config_entry_id": entry.entry_id,
-    "identifiers": dev_info["identifiers"],
-    "name": dev_info["name"],
-  }
-  if dev_info.get("manufacturer"):
-    kwargs["manufacturer"] = dev_info["manufacturer"]
-  if dev_info.get("model"):
-    kwargs["model"] = dev_info["model"]
-  device_reg.async_get_or_create(**kwargs)
+  device = entry_device_fields(entry)
+  device_reg.async_get_or_create(config_entry_id=entry.entry_id, **device)
   for sensor_entry in panel_entries(hass):
     _cleanup_persisted_runtime_sensor_entities(hass, sensor_entry)
   # Der Entry-Titel wird sonst nur einmal bei der Ersterstellung gesetzt und
@@ -1031,8 +1022,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
   # frisch berechnet wird. Ohne diesen Abgleich laufen beide Namen auseinander
   # (sichtbar als zwei verschiedene Labels uebereinander in der Geraete-Liste),
   # sobald sich am Default-/Fallback-Namen mal etwas aendert.
-  if entry.title != dev_info["name"]:
-    hass.config_entries.async_update_entry(entry, title=dev_info["name"])
+  if entry.title != device["name"]:
+    hass.config_entries.async_update_entry(entry, title=device["name"])
   _remove_stale_local_io_entities(hass, entry)
   _migrate_local_io_entity_ids(hass, entry)
   if has_legacy_code(entry):
