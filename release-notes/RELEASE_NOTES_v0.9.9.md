@@ -11,7 +11,7 @@ Sensor tiles that no longer keep an old value, the rain radar also where RainVie
 
 ## Update Notes
 
-Update through HACS and restart Home Assistant. The Bridge works with HomeTiles v0.9.8 and v0.9.9 on the displays.
+Update through the Marketplace (Settings → Marketplace; HACS before Home Assistant 2026.11) and restart Home Assistant. The Bridge works with HomeTiles v0.9.8 and v0.9.9 on the displays.
 
 ## Validation
 

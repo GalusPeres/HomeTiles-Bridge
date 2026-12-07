@@ -1,6 +1,6 @@
 # <img src="logo.png" width="34" alt="" align="top"> HomeTiles Bridge
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=GalusPeres&repository=HomeTiles-Bridge&category=integration)
+[![Open your Home Assistant instance and open a repository in the Home Assistant Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=GalusPeres&repository=HomeTiles-Bridge&category=integration)
 
 Home Assistant custom integration for the [HomeTiles](https://github.com/GalusPeres/HomeTiles) project. Bridges Home Assistant entities, sensors, weather, energy data and more to ESP32-based LVGL displays, over a direct link (HomeTiles v0.9.0 or newer) or MQTT.
 
@@ -24,16 +24,17 @@ This integration is the Home Assistant companion for the **HomeTiles** firmware.
 
 ## Installation
 
-### Via HACS (Recommended)
+### Via the Marketplace (Recommended)
 
-1. Click the "Open in HACS" badge above (opens the custom repository dialog directly in your Home Assistant), or add it manually:
-   - HACS > Integrations > three-dot menu (top right) > Custom repositories
-   - Repository: `https://github.com/GalusPeres/HomeTiles-Bridge`
-   - Category: Integration
+Home Assistant 2026.11 replaced HACS with its own Marketplace; before that version, use HACS the same way.
+
+1. Click the badge above (opens the repository in your Home Assistant), or add it by hand:
+   - Settings > Marketplace > Add from link
+   - GitHub link: `https://github.com/GalusPeres/HomeTiles-Bridge`
    - Click "Add"
 
 2. Install the integration:
-   - HACS > Integrations > Search for "HomeTiles Bridge"
+   - Open "HomeTiles Bridge" in the Marketplace
    - Click "Download"
 
 3. Restart Home Assistant
