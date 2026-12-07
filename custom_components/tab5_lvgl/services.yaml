@@ -8,3 +8,56 @@ publish_snapshot:
       selector:
         text:
           type: text
+
+send_message:
+  name: Send message
+  description: Show a message on the panel's status card, with an icon and a color of its own. A message sent again with the same ID replaces the earlier one.
+  target:
+    entity:
+      integration: tab5_lvgl
+      domain: notify
+  fields:
+    message:
+      name: Message
+      description: The text of the row.
+      required: true
+      example: The washing machine is done
+      selector:
+        text:
+    title:
+      name: Title
+      description: Shown in front of the message.
+      selector:
+        text:
+    message_id:
+      name: Message ID
+      description: Your own name for the message (letters, digits, - and _, up to 32), to replace or dismiss it later.
+      example: washing_machine
+      selector:
+        text:
+    icon:
+      name: Icon
+      description: The icon in the row's circle; a bell without one.
+      example: mdi:washing-machine
+      selector:
+        icon:
+    color:
+      name: Color
+      description: The icon's color.
+      selector:
+        color_rgb:
+
+dismiss_message:
+  name: Dismiss message
+  description: Take a message off the panel's status card again; without an ID all of them.
+  target:
+    entity:
+      integration: tab5_lvgl
+      domain: notify
+  fields:
+    message_id:
+      name: Message ID
+      description: The ID the message was sent with.
+      example: washing_machine
+      selector:
+        text:

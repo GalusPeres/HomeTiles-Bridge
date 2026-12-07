@@ -276,6 +276,7 @@ from .capabilities import (
   stale_display_controls,
   stale_internal_sensor,
   stale_local_camera,
+  stale_messages,
   stale_speaker,
   supports,
 )
@@ -309,6 +310,7 @@ from .speaker import (
   new_request_id,
 )
 from .assist import assist_command_topic
+from .panel_messages import messages_command_topic
 from .numeric_history import fetch_numeric_history_values
 from .request_limits import (
   ENERGY_MAX_ACTIVE,
@@ -354,6 +356,9 @@ PLATFORMS = ["light", "select", "switch", "sensor", "binary_sensor", "camera", "
 # loads Assist (STT, TTS, conversation) only where it can be used. The number
 # platform holds only the voice timers' Timer volume.
 ASSIST_PLATFORMS = ["assist_satellite", "number"]
+# Forwarded only for panels whose firmware shows messages on its status card
+# (the "messages" capability): one notify entity per panel.
+MESSAGE_PLATFORMS = ["notify"]
 
 MEDIA_COVER_MAX_BYTES = 14000
 # Home Assistant sends SUBSCRIBE packets batched, a moment after async_subscribe
@@ -1255,6 +1260,8 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
   platforms = list(PLATFORMS)
   if supports(merged_capabilities_data(entry), "audio_input"):
     platforms.extend(ASSIST_PLATFORMS)
+  if supports(merged_capabilities_data(entry), "messages"):
+    platforms.extend(MESSAGE_PLATFORMS)
   return platforms
 
 
@@ -1291,6 +1298,9 @@ def _remove_stale_local_io_entities(hass: HomeAssistant, entry: ConfigEntry) -> 
     elif entity.domain == "media_player" and stale_speaker(unique_id, merged):
       # The panel no longer announces its speaker (codec missing or older
       # firmware).
+      stale.append(entity.entity_id)
+    elif entity.domain == "notify" and stale_messages(unique_id, merged):
+      # The panel no longer announces its status card's messages.
       stale.append(entity.entity_id)
     elif (entity.domain in ("assist_satellite", "button", "select", "switch")
           and stale_assist(unique_id, entity.domain, merged)):
@@ -4124,6 +4134,16 @@ class Tab5Bridge:
       return
     await mqtt.async_publish(
       self.hass, assist_command_topic(self.base_topic), text, qos=0, retain=False,
+    )
+
+  async def async_publish_messages_command(self, text: str) -> None:
+    """The status card's message list (panel_messages.py)."""
+    channel = self._command_channel
+    if channel is not None and not channel.removing:
+      await self._async_publish_sealed_data("messages", text)
+      return
+    await mqtt.async_publish(
+      self.hass, messages_command_topic(self.base_topic), text, qos=0, retain=False,
     )
 
   async def _async_handle_connected(self, msg: ReceiveMessage) -> None:

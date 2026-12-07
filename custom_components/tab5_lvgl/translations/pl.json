@@ -204,6 +204,11 @@
     }
   },
   "entity": {
+    "notify": {
+      "messages": {
+        "name": "Powiadomienia"
+      }
+    },
     "camera": {
       "local_camera": {
         "name": "Obraz z kamery"

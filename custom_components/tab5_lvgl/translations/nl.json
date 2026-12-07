@@ -204,6 +204,11 @@
     }
   },
   "entity": {
+    "notify": {
+      "messages": {
+        "name": "Meldingen"
+      }
+    },
     "camera": {
       "local_camera": {
         "name": "Camerabeeld"

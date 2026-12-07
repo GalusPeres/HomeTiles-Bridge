@@ -346,6 +346,11 @@
       "speaker": {
         "name": "Speaker"
       }
+    },
+    "notify": {
+      "messages": {
+        "name": "Messages"
+      }
     }
   },
   "exceptions": {

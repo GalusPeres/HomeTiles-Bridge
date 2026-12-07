@@ -13,7 +13,8 @@ def normalise_capabilities(value: Any) -> dict[str, bool]:
         raise ValueError("invalid_capabilities")
     result = {}
     for key in ("audio_input", "audio_output", "battery_soc", "display_rotation", "display_theme",
-                "legacy_external_temperature", "local_camera", "local_camera_stream", "view_navigation"):
+                "legacy_external_temperature", "local_camera", "local_camera_stream", "messages",
+                "view_navigation"):
         if key in value:
             if type(value[key]) is not bool:
                 raise ValueError("invalid_capabilities")
@@ -34,7 +35,7 @@ def supports(data: Mapping[str, Any], capability: str) -> bool:
     if capability in explicit:
         return explicit[capability] is True
     if capability in ("view_navigation", "local_camera", "local_camera_stream", "audio_output",
-                      "audio_input", "display_theme", "display_rotation"):
+                      "audio_input", "display_theme", "display_rotation", "messages"):
         # Never inferred: only firmware that announces it can answer requests.
         return False
     # No fixed external channel exists once firmware announces local I/O,
@@ -74,6 +75,11 @@ def stale_display_controls(unique_id: str, domain: str, data: Mapping[str, Any])
     if domain == "switch" and unique_id.endswith("_display_rotate"):
         return supports(data, "display_rotation")
     return False
+
+
+def stale_messages(unique_id: str, data: Mapping[str, Any]) -> bool:
+    """The status card's notify entity without the messages capability."""
+    return unique_id.endswith("_messages") and not supports(data, "messages")
 
 
 def stale_assist(unique_id: str, domain: str, data: Mapping[str, Any]) -> bool:
