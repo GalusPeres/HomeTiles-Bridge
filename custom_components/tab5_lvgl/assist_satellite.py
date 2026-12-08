@@ -500,8 +500,15 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
                 return
             # Only this panel's own timers.
             if manager is None or not self._timers.owns(timer_id):
-                _LOGGER.debug("HomeTiles timer %s on %s ignored: not this panel's",
-                              timer_id, self._base)
+                # A warning, not a debug line: a control that does nothing
+                # must say why (user 2026-12-08).
+                if self._warnings.allow(f"timer_ignored_{op}", monotonic()):
+                    _LOGGER.warning(
+                        "HomeTiles timer request %s for %s on %s ignored: %s (known: %s)",
+                        op, timer_id, self._base,
+                        "no timer manager" if manager is None else "not this panel's timer",
+                        ", ".join(str(getattr(timer, "id", "?")) for timer in self._timers.timers())
+                        or "none")
                 return
             if op == "pause":
                 manager.pause_timer(timer_id)
