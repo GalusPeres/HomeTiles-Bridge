@@ -26,6 +26,7 @@ from homeassistant.helpers import entity_platform
 from . import link_mqtt as mqtt
 from . import panel_messages
 from .capabilities import merged_capabilities_data, supports
+from .message_sources import MessageSources
 from .command_channel import entry_pairing_key
 from .const import DOMAIN
 from .device_helpers import entry_base_topic, entry_device_id, entry_device_info, state_topic
@@ -38,6 +39,8 @@ _WARNING_INTERVAL_S = 300.0
 # subscribes to its commands right after that.
 MESSAGES_CONNECT_DELAY_S = 3.0
 
+# hass.data[DOMAIN][...]: entry id -> the panel's last "config" and rules.
+WISHES_KEY = "panel_message_wishes"
 SERVICE_SEND_MESSAGE = "send_message"
 SERVICE_DISMISS_MESSAGE = "dismiss_message"
 ATTR_MESSAGE = "message"
@@ -90,6 +93,11 @@ class HomeTilesMessagesNotify(NotifyEntity):
         stores = hass.data.setdefault(DOMAIN, {}).setdefault(
             panel_messages.PANEL_MESSAGES_KEY, {})
         self._messages = stores.setdefault(self._entry_id, panel_messages.PanelMessages())
+        # What the panel's Web Admin page asked for last (kept like the list:
+        # the panel only says it on a connect or a change).
+        wishes = hass.data[DOMAIN].setdefault(WISHES_KEY, {})
+        self._wishes = wishes.setdefault(self._entry_id, {"ha": False, "rules": 0, "list": {}})
+        self._sources: MessageSources | None = None
         self._panel_online: bool | None = None
         self._connect_task: asyncio.Task | None = None
         self._warnings = RateLimitedWarnings(_WARNING_INTERVAL_S)
@@ -152,9 +160,106 @@ class HomeTilesMessagesNotify(NotifyEntity):
         await asyncio.sleep(MESSAGES_CONNECT_DELAY_S)
         await self._async_send_list()
 
+    # Other sources: Home Assistant's notifications and the panel's rules --
+
+    def _source_add(self, text, message_id, icon, color, source, quiet) -> None:
+        new_id = self._messages.add(text, monotonic(), message_id, icon, color, source, quiet)
+        if new_id is None:
+            return
+        self.async_write_ha_state()
+        self.hass.async_create_task(self._async_send_list(new_id))
+
+    def _source_remove(self, message_id: str) -> None:
+        if self._messages.dismiss(message_id):
+            self.async_write_ha_state()
+            self.hass.async_create_task(self._async_send_list())
+
+    def _make_sources(self) -> MessageSources:
+        from homeassistant.components import persistent_notification
+        from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+
+        hass = self.hass
+
+        def get_state(entity_id):
+            state = hass.states.get(entity_id)
+            return None if state is None else state.state
+
+        def track_states(entity_ids, changed):
+            @callback
+            def state_event(event) -> None:
+                changed(event.data.get("entity_id"))
+
+            return async_track_state_change_event(hass, entity_ids, state_event)
+
+        def call_later(seconds, action):
+            @callback
+            def fired(_now) -> None:
+                action()
+
+            return async_call_later(hass, seconds, fired)
+
+        def register_ha(changed):
+            @callback
+            def updated(update_type, notifications) -> None:
+                changed(update_type, notifications)
+
+            return persistent_notification.async_register_callback(hass, updated)
+
+        def current_ha():
+            # No public call lists them; without this one only new ones show.
+            listing = getattr(persistent_notification, "_async_get_or_create_notifications", None)
+            try:
+                return dict(listing(hass)) if listing is not None else {}
+            except Exception:  # noqa: BLE001 - an internal of Home Assistant
+                return {}
+
+        def dismiss_ha(notification_id):
+            persistent_notification.async_dismiss(hass, notification_id)
+
+        def may_watch(entity_id):
+            check = getattr(self._bridge(), "panel_may_watch", None)
+            return bool(check is not None and check(entity_id))
+
+        return MessageSources(add=self._source_add, remove=self._source_remove, get_state=get_state,
+                              track_states=track_states, call_later=call_later,
+                              register_ha=register_ha, current_ha=current_ha,
+                              dismiss_ha=dismiss_ha, may_watch=may_watch)
+
+    def _apply_wishes(self) -> None:
+        """The panel's last "config" and its rules, as far as they arrived."""
+        wishes = self._wishes
+        if self._sources is None:
+            if not wishes["ha"] and not wishes["rules"]:
+                return
+            try:
+                self._sources = self._make_sources()
+            except Exception:  # noqa: BLE001 - e.g. persistent_notification missing
+                _LOGGER.warning("HomeTiles message sources for %s not available", self._base,
+                                exc_info=True)
+                return
+        self._sources.configure(wishes["ha"], wishes["rules"])
+        for index in sorted(wishes["list"]):
+            rule = wishes["list"][index]
+            if not self._sources.set_rule(rule) and index < wishes["rules"] \
+                    and self._warnings.allow(f"rule_refused_{index}", monotonic()):
+                _LOGGER.warning("HomeTiles message rule %s for %s ignored: %s is not released "
+                                "to the panels", index, self._base, rule["entity"])
+
     # Panel -> Home Assistant ---------------------------------------------
 
     async def _async_handle_request(self, request: dict) -> None:
+        if request["op"] == "config":
+            self._wishes["ha"] = request["ha"]
+            self._wishes["rules"] = request["rules"]
+            self._wishes["list"] = {}
+            self._apply_wishes()
+            return
+        if request["op"] == "rule":
+            rule = request["rule"]
+            if rule["n"] < self._wishes["rules"]:
+                self._wishes["list"][rule["n"]] = rule
+                self._apply_wishes()
+            return
         if request["op"] == "clear":
             dismissed = self._messages.ids()
             self._messages.clear()
@@ -163,6 +268,8 @@ class HomeTilesMessagesNotify(NotifyEntity):
         if dismissed:
             self.async_write_ha_state()
             for message_id in dismissed:
+                if self._sources is not None:
+                    self._sources.dismissed(message_id)
                 self.hass.bus.async_fire(panel_messages.EVENT_MESSAGE_DISMISSED, {
                     "entity_id": self.entity_id, "message_id": message_id})
         # Always answered with the list as it is now: a panel that asked for
@@ -192,6 +299,7 @@ class HomeTilesMessagesNotify(NotifyEntity):
                 return
             await self._async_handle_request(request)
 
+        self._apply_wishes()
         self._subscriptions.append(await mqtt.async_subscribe(
             self.hass, state_topic(self._base, "connected"), handle_connected, qos=0))
         self._subscriptions.append(await mqtt.async_subscribe(
@@ -204,4 +312,7 @@ class HomeTilesMessagesNotify(NotifyEntity):
         for unsubscribe in self._subscriptions:
             unsubscribe()
         self._subscriptions = []
+        if self._sources is not None:
+            self._sources.stop()
+            self._sources = None
         await super().async_will_remove_from_hass()

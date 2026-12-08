@@ -3576,6 +3576,14 @@ class Tab5Bridge:
     declaration = self._panel_declaration
     return bool(declaration) and declaration.get("secured") is True
 
+  def panel_may_watch(self, entity_id: str) -> bool:
+    """A message rule of the panel may read this entity's state
+    (message_sources.py): any entity with a Web Admin password, else only one
+    released to the panels."""
+    if self._panel_secured():
+      return True
+    return any(entity_id in entities for entities in self._released.values())
+
   def _energy_categories(self) -> set:
     """The Energy dashboard categories the entry's Energy Dashboard options
     release to the panels: without a Web Admin password the only ones in the

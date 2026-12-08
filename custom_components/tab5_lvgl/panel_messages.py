@@ -17,15 +17,31 @@ src/ui/status/panel_message_contract.h):
            "color":"4DA3FF"}]}
       "new" names the message that just arrived (the panel announces it) and
       is absent otherwise; "age" is seconds since it arrived; "icon" (an MDI
-      name) and "color" (RRGGBB) are optional.
+      name) and "color" (RRGGBB) are optional. "src" says where it came from
+      when that is not the panel's notify entity: "ha" (one of Home
+      Assistant's own notifications) or "rule" (one of the panel's rules);
+      "quiet":true asks the panel not to sound for it.
   {base}/stat/messages   panel -> Bridge, not retained:
         {"v":1,"op":"dismiss","id":"<id>"}
         {"v":1,"op":"clear"}
+        {"v":1,"op":"config","ha":true,"rules":2}
+        {"v":1,"op":"rule","n":0,"entity":"binary_sensor.window",
+         "when":"is","value":"on","for":600,"text":"Window open",
+         "icon":"window-open","color":"F59E0B","quiet":true}
+      "config" is what the panel's Web Admin page asks for, sent on every
+      connect and every change: "ha" also shows Home Assistant's own
+      notifications (persistent_notification) on this panel; "rules" says how
+      many "rule" requests follow (n = 0 .. rules - 1) and drops every rule
+      the panel had before. A rule shows its text while its entity's state
+      "is" / is "not" the value, or lies "above" / "below" the number, for at
+      least "for" seconds; its message goes when that ends.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import secrets
 from typing import Any
 
@@ -45,6 +61,16 @@ MAX_ID_CHARS = 32
 MAX_ICON_CHARS = 48
 MAX_AGE_SECONDS = 30 * 24 * 3600
 REQUEST_MAX_PAYLOAD = 128
+# A rule carries its text.
+CONFIG_MAX_PAYLOAD = 640
+MAX_RULES = 8
+MAX_RULE_VALUE_CHARS = 32
+MAX_RULE_DELAY_S = 24 * 3600
+MAX_ENTITY_CHARS = 128
+RULE_CONDITIONS = ("is", "not", "above", "below")
+SOURCE_HA = "ha"
+SOURCE_RULE = "rule"
+_ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 
 _ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
 _ICON_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-")
@@ -122,7 +148,8 @@ class PanelMessages:
         self._messages: list[dict[str, Any]] = []
 
     def add(self, text: str, now: float, message_id: str | None = None,
-            icon: str | None = None, color: str | None = None) -> str | None:
+            icon: str | None = None, color: str | None = None,
+            source: str | None = None, quiet: bool = False) -> str | None:
         """A new message, or a new text for a known id; None for an empty text."""
         if not text:
             return None
@@ -130,9 +157,18 @@ class PanelMessages:
             message_id = secrets.token_hex(6)
         self._messages = [entry for entry in self._messages if entry["id"] != message_id]
         self._messages.insert(0, {"id": message_id, "text": text, "at": now,
-                                  "icon": icon, "color": color})
+                                  "icon": icon, "color": color,
+                                  "src": source if source in (SOURCE_HA, SOURCE_RULE) else None,
+                                  "quiet": bool(quiet)})
         del self._messages[MAX_MESSAGES:]
         return message_id
+
+    def drop_source(self, source: str) -> bool:
+        """Every message of one source goes (the panel no longer asks for it)."""
+        kept = [entry for entry in self._messages if entry.get("src") != source]
+        changed = len(kept) != len(self._messages)
+        self._messages = kept
+        return changed
 
     def dismiss(self, message_id: Any) -> bool:
         kept = [entry for entry in self._messages if entry["id"] != message_id]
@@ -161,6 +197,10 @@ class PanelMessages:
                 item["icon"] = entry["icon"]
             if entry["color"]:
                 item["color"] = entry["color"]
+            if entry.get("src"):
+                item["src"] = entry["src"]
+            if entry.get("quiet"):
+                item["quiet"] = True
             result.append(item)
         return result
 
@@ -181,7 +221,7 @@ def parse_request(payload: Any) -> dict[str, Any] | None:
             payload = payload.decode("utf-8")
         except UnicodeDecodeError:
             return None
-    if not isinstance(payload, str) or not payload or len(payload) > REQUEST_MAX_PAYLOAD:
+    if not isinstance(payload, str) or not payload or len(payload) > CONFIG_MAX_PAYLOAD:
         return None
     try:
         data = json.loads(payload)
@@ -190,11 +230,92 @@ def parse_request(payload: Any) -> dict[str, Any] | None:
     if not isinstance(data, dict) or data.get("v") != MESSAGES_PROTOCOL_VERSION:
         return None
     op = data.get("op")
+    if op == "config":
+        rules = data.get("rules", 0)
+        if isinstance(data.get("ha"), bool) and _is_int(rules) and 0 <= rules <= MAX_RULES:
+            return {"op": "config", "ha": data["ha"], "rules": rules}
+        return None
+    if op == "rule":
+        rule = clean_rule(data)
+        return None if rule is None else {"op": "rule", "rule": rule}
+    if len(payload) > REQUEST_MAX_PAYLOAD:
+        return None
     if op == "clear":
         return {"op": "clear"}
     if op == "dismiss" and valid_message_id(data.get("id")):
         return {"op": "dismiss", "id": data["id"]}
     return None
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def valid_entity_id(value: Any) -> bool:
+    return (isinstance(value, str) and len(value) <= MAX_ENTITY_CHARS
+            and _ENTITY_ID.match(value) is not None)
+
+
+def clean_rule(data: Any) -> dict[str, Any] | None:
+    """One rule of the panel's Web Admin page; None when it is not one."""
+    if not isinstance(data, dict):
+        return None
+    index = data.get("n")
+    when = data.get("when")
+    value = data.get("value")
+    delay = data.get("for", 0)
+    if not _is_int(index) or not 0 <= index < MAX_RULES:
+        return None
+    if not valid_entity_id(data.get("entity")) or when not in RULE_CONDITIONS:
+        return None
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_RULE_VALUE_CHARS:
+        return None
+    value = value.strip()
+    if when in ("above", "below") and _number(value) is None:
+        return None
+    if not _is_int(delay) or not 0 <= delay <= MAX_RULE_DELAY_S:
+        return None
+    text = clean_text(data.get("text"))
+    if not text:
+        return None
+    return {"n": index, "entity": data["entity"], "when": when, "value": value,
+            "for": delay, "text": text, "icon": clean_icon(data.get("icon")),
+            "color": clean_color(data.get("color")), "quiet": data.get("quiet") is True}
+
+
+def _number(value: Any) -> float | None:
+    try:
+        number = float(str(value).strip().replace(",", "."))
+    except ValueError:
+        return None
+    return number if number == number and abs(number) != float("inf") else None
+
+
+def rule_matches(rule: dict[str, Any], state: Any) -> bool:
+    """True while the entity's state meets the rule; never for a state that
+    is missing, unknown or unavailable."""
+    if not isinstance(state, str) or state in ("", "unknown", "unavailable"):
+        return False
+    when = rule["when"]
+    if when in ("above", "below"):
+        number = _number(state)
+        limit = _number(rule["value"])
+        if number is None or limit is None:
+            return False
+        return number > limit if when == "above" else number < limit
+    same = state.strip().casefold() == rule["value"].casefold()
+    return same if when == "is" else not same
+
+
+def rule_message_id(index: int) -> str:
+    return f"rule_{index}"
+
+
+def ha_message_id(notification_id: Any) -> str:
+    """A message id for one of Home Assistant's notifications, whose own ids
+    may hold any character."""
+    digest = hashlib.sha1(str(notification_id).encode("utf-8")).hexdigest()
+    return f"ha_{digest[:20]}"
 
 
 async def async_publish_messages_command(hass: Any, bridge: Any, paired: bool, base_topic: str,
