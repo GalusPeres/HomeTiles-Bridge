@@ -28,6 +28,8 @@ plays it when the panel asks), or off.
 from __future__ import annotations
 
 from collections import OrderedDict
+from datetime import timedelta
+import inspect
 import json
 import os
 from typing import Any
@@ -206,6 +208,33 @@ def parse_request(payload: Any) -> dict[str, Any] | None:
     if op in _ACTIONS:
         return {"op": op, "id": timer_id}
     return None
+
+
+# Home Assistant's timer manager, per control: (current name, former name).
+# The current ones are coroutines and take added time as a timedelta; the
+# former ones were plain calls with seconds (user's log 2026-12-09:
+# "'TimerManager' object has no attribute 'pause_timer'").
+_MANAGER_CALLS = {
+    "pause": ("async_pause_timer", "pause_timer"),
+    "resume": ("async_unpause_timer", "unpause_timer"),
+    "cancel": ("async_cancel_timer", "cancel_timer"),
+    "add": ("async_add_time", "add_time"),
+}
+
+
+async def control_timer(manager: Any, op: str, timer_id: str, seconds: int | None = None) -> None:
+    """One of the panel's controls on Home Assistant's timer manager."""
+    current, former = _MANAGER_CALLS[op]
+    call = getattr(manager, current, None)
+    is_current = call is not None
+    if call is None:
+        call = getattr(manager, former)
+    if op == "add":
+        result = call(timer_id, timedelta(seconds=seconds) if is_current else seconds)
+    else:
+        result = call(timer_id)
+    if inspect.isawaitable(result):
+        await result
 
 
 def done_phrase(name: str | None, language: str | None) -> str:

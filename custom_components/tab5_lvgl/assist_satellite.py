@@ -510,14 +510,7 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
                         ", ".join(str(getattr(timer, "id", "?")) for timer in self._timers.timers())
                         or "none")
                 return
-            if op == "pause":
-                manager.pause_timer(timer_id)
-            elif op == "resume":
-                manager.unpause_timer(timer_id)
-            elif op == "cancel":
-                manager.cancel_timer(timer_id)
-            elif op == "add":
-                manager.add_time(timer_id, request["seconds"])
+            await voice_timers.control_timer(manager, op, timer_id, request.get("seconds"))
         except Exception as err:  # noqa: BLE001 - a lost timer must not break the topic
             if self._warnings.allow(f"timer_{op}", monotonic()):
                 _LOGGER.warning("HomeTiles timer request %s on %s failed: %s",

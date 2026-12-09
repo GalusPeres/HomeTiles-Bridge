@@ -195,6 +195,44 @@ class FakeTimerManager:
         self.calls.append(("add", timer_id, seconds))
 
 
+class CurrentTimerManager:
+    """Home Assistant's manager as it is now: coroutines, time as a timedelta."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def async_pause_timer(self, timer_id):
+        self.calls.append(("pause", timer_id))
+
+    async def async_unpause_timer(self, timer_id):
+        self.calls.append(("resume", timer_id))
+
+    async def async_cancel_timer(self, timer_id):
+        self.calls.append(("cancel", timer_id))
+
+    async def async_add_time(self, timer_id, duration):
+        self.calls.append(("add", timer_id, duration))
+
+
+class ControlTimerTest(unittest.IsolatedAsyncioTestCase):
+    async def test_current_manager(self):
+        from datetime import timedelta
+        manager = CurrentTimerManager()
+        for op in ("pause", "resume", "cancel"):
+            await TIMERS.control_timer(manager, op, "T1")
+        await TIMERS.control_timer(manager, "add", "T1", 60)
+        self.assertEqual(manager.calls, [("pause", "T1"), ("resume", "T1"), ("cancel", "T1"),
+                                         ("add", "T1", timedelta(seconds=60))])
+
+    async def test_former_manager(self):
+        manager = FakeTimerManager()
+        for op in ("pause", "resume", "cancel"):
+            await TIMERS.control_timer(manager, op, "T1")
+        await TIMERS.control_timer(manager, "add", "T1", 60)
+        self.assertEqual(manager.calls, [("pause", "T1"), ("resume", "T1"), ("cancel", "T1"),
+                                         ("add", "T1", 60)])
+
+
 class SatelliteTimersTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.mqtt = FakeMqtt()
