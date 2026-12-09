@@ -210,5 +210,7 @@ class MessageSources:
         if not icon and self._icon_of is not None:
             # Automatic: the entity's own icon, as it is for this state.
             icon = panel_messages.clean_icon(self._icon_of(rule["entity"]))
+        # "fill" is named only for a rule that asks for it.
+        extra = {"fill": True} if rule.get("fill") and rule["color"] else {}
         self._add(rule["text"], panel_messages.rule_message_id(index), icon, rule["color"],
-                  panel_messages.SOURCE_RULE, rule["quiet"])
+                  panel_messages.SOURCE_RULE, rule["quiet"], **extra)

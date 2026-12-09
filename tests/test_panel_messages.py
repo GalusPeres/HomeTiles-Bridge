@@ -80,6 +80,13 @@ class PanelMessagesContractTest(unittest.TestCase):
             '{"v":1,"op":"messages","new":"wash","messages":['
             '{"id":"wash","text":"Washer: done ä","age":90},'
             '{"id":"garage","text":"Garage is open","age":180,"icon":"garage","color":"FF9A3D"}]}')
+        # A filled message says so, but only with a color to fill with.
+        store.add("Door", 190.0, "door", None, "F59E0B", fill=True)
+        store.add("Bell", 190.0, "bell", fill=True)
+        self.assertEqual(
+            [entry.get("fill") for entry in store.entries(190.0)[:2]], [None, True])
+        store.dismiss("door")
+        store.dismiss("bell")
         # A message that is gone is not announced; an empty list is still a list.
         self.assertNotIn('"new"', MESSAGES.build_messages_command(store, 190.0, "other"))
         store.clear()

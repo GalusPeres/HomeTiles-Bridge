@@ -163,8 +163,8 @@ class HomeTilesMessagesNotify(NotifyEntity):
 
     # Other sources: Home Assistant's notifications and the panel's rules --
 
-    def _source_add(self, text, message_id, icon, color, source, quiet) -> None:
-        new_id = self._messages.add(text, monotonic(), message_id, icon, color, source, quiet)
+    def _source_add(self, text, message_id, icon, color, source, quiet, fill=False) -> None:
+        new_id = self._messages.add(text, monotonic(), message_id, icon, color, source, quiet, fill)
         if new_id is None:
             return
         self.async_write_ha_state()

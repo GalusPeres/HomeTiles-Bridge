@@ -50,7 +50,11 @@ class RequestTest(unittest.TestCase):
                                 color="#f59e0b", quiet=True, **{"for": 600}))
         self.assertEqual(parsed["rule"], {
             "n": 1, "entity": "binary_sensor.window", "when": "above", "value": "5,5", "for": 600,
-            "text": "Window open", "icon": "window-open", "color": "F59E0B", "quiet": True})
+            "text": "Window open", "icon": "window-open", "color": "F59E0B", "quiet": True,
+            "fill": False})
+        # Fill is a plain true, nothing else.
+        self.assertTrue(request(**rule(1, color="F59E0B", fill=True))["rule"]["fill"])
+        self.assertFalse(request(**rule(1, color="F59E0B", fill="yes"))["rule"]["fill"])
         for bad in ({"n": MESSAGES.MAX_RULES}, {"n": -1}, {"n": True}, {"entity": "Window"},
                     {"entity": "a.b; drop"}, {"when": "equals"}, {"value": ""}, {"value": 5},
                     {"value": "x" * 33}, {"when": "above", "value": "warm"}, {"for": -1},
@@ -193,6 +197,23 @@ class RuleTest(unittest.TestCase):
             ("Window open", "rule_1", None, None, "rule", False),
             ("Window open", "rule_0", "window-open", None, "rule", False),
             ("Window open", "rule_2", "bell-ring", "F59E0B", "rule", False)])
+
+    def test_a_filled_rule_fills_its_message(self):
+        # The rule editor's Fill (user 2026-12-09): named for the message only
+        # when the rule asks for it and has a color to fill with.
+        home = self.home
+        filled = []
+        sources = SOURCES.MessageSources(
+            add=lambda *args, **more: filled.append((args[1], more)), remove=home.removed.append,
+            get_state=home.states.get, track_states=home.track, call_later=home.later,
+            register_ha=home.register, current_ha=dict, dismiss_ha=home.ha_dismissed.append,
+            may_watch=lambda entity: entity in home.released)
+        sources.configure(False, 3)
+        self.assertTrue(sources.set_rule(parsed_rule(0, color="F59E0B", fill=True)))
+        self.assertTrue(sources.set_rule(parsed_rule(1, color="F59E0B")))
+        self.assertTrue(sources.set_rule(parsed_rule(2, fill=True)))
+        home.set("binary_sensor.window", "on")
+        self.assertEqual(sorted(filled), [("rule_0", {"fill": True}), ("rule_1", {}), ("rule_2", {})])
 
     def test_waits_its_time(self):
         self.sources.configure(False, 1)

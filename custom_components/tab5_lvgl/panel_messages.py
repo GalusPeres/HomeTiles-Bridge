@@ -149,7 +149,7 @@ class PanelMessages:
 
     def add(self, text: str, now: float, message_id: str | None = None,
             icon: str | None = None, color: str | None = None,
-            source: str | None = None, quiet: bool = False) -> str | None:
+            source: str | None = None, quiet: bool = False, fill: bool = False) -> str | None:
         """A new message, or a new text for a known id; None for an empty text."""
         if not text:
             return None
@@ -159,7 +159,9 @@ class PanelMessages:
         self._messages.insert(0, {"id": message_id, "text": text, "at": now,
                                   "icon": icon, "color": color,
                                   "src": source if source in (SOURCE_HA, SOURCE_RULE) else None,
-                                  "quiet": bool(quiet)})
+                                  "quiet": bool(quiet),
+                                  # Its row filled with its color, like a filled tile.
+                                  "fill": bool(fill) and bool(color)})
         del self._messages[MAX_MESSAGES:]
         return message_id
 
@@ -201,6 +203,8 @@ class PanelMessages:
                 item["src"] = entry["src"]
             if entry.get("quiet"):
                 item["quiet"] = True
+            if entry.get("fill"):
+                item["fill"] = True
             result.append(item)
         return result
 
@@ -280,7 +284,8 @@ def clean_rule(data: Any) -> dict[str, Any] | None:
         return None
     return {"n": index, "entity": data["entity"], "when": when, "value": value,
             "for": delay, "text": text, "icon": clean_icon(data.get("icon")),
-            "color": clean_color(data.get("color")), "quiet": data.get("quiet") is True}
+            "color": clean_color(data.get("color")), "quiet": data.get("quiet") is True,
+            "fill": data.get("fill") is True}
 
 
 def _number(value: Any) -> float | None:
