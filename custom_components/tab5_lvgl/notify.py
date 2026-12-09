@@ -24,6 +24,7 @@ from homeassistant.helpers import entity_platform
 
 # MQTT calls also reach panels on the direct link (link_mqtt.py).
 from . import link_mqtt as mqtt
+from . import entity_icons
 from . import panel_messages
 from .capabilities import merged_capabilities_data, supports
 from .message_sources import MessageSources
@@ -220,10 +221,19 @@ class HomeTilesMessagesNotify(NotifyEntity):
             check = getattr(self._bridge(), "panel_may_watch", None)
             return bool(check is not None and check(entity_id))
 
+        def icon_of(entity_id):
+            lookup = getattr(self._bridge(), "_search_icon", None)
+            return lookup(entity_id) if lookup is not None else None
+
+        def prepare_icon(entity_id):
+            # Most icons sit in the integrations' icon files, loaded once.
+            hass.async_create_task(entity_icons.async_load_entity_icons(hass, [entity_id]))
+
         return MessageSources(add=self._source_add, remove=self._source_remove, get_state=get_state,
                               track_states=track_states, call_later=call_later,
                               register_ha=register_ha, current_ha=current_ha,
-                              dismiss_ha=dismiss_ha, may_watch=may_watch)
+                              dismiss_ha=dismiss_ha, may_watch=may_watch,
+                              icon_of=icon_of, prepare_icon=prepare_icon)
 
     def _apply_wishes(self) -> None:
         """The panel's last "config" and its rules, as far as they arrived."""

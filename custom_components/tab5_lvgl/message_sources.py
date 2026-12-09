@@ -41,6 +41,10 @@ class MessageSources:
       current_ha() -> {notification_id: {"message", "title"}}
       dismiss_ha(notification_id)
       may_watch(entity_id) -> bool
+      icon_of(entity_id) -> an MDI name or None (optional): the icon of a
+        rule that names none is its entity's own at the moment it shows
+      prepare_icon(entity_id) (optional): called for a rule's entity, so
+        icon_of knows it later
     """
 
     def __init__(self, *, add: Callable[..., Any], remove: Callable[[str], Any],
@@ -48,7 +52,11 @@ class MessageSources:
                  call_later: Callable[..., Callable[[], None]],
                  register_ha: Callable[..., Callable[[], None]],
                  current_ha: Callable[[], dict], dismiss_ha: Callable[[str], Any],
-                 may_watch: Callable[[str], bool]) -> None:
+                 may_watch: Callable[[str], bool],
+                 icon_of: Callable[[str], Any] | None = None,
+                 prepare_icon: Callable[[str], Any] | None = None) -> None:
+        self._icon_of = icon_of
+        self._prepare_icon = prepare_icon
         self._add = add
         self._remove = remove
         self._get_state = get_state
@@ -94,6 +102,8 @@ class MessageSources:
         if known is not None and _rule_key(known) != _rule_key(rule):
             self._forget_rule(index)
         self._rules[index] = rule
+        if not rule["icon"] and self._prepare_icon is not None:
+            self._prepare_icon(rule["entity"])
         self._track()
         self._evaluate(index)
         return True
@@ -196,5 +206,9 @@ class MessageSources:
         if rule is None or not panel_messages.rule_matches(rule, self._get_state(rule["entity"])):
             self._met.pop(index, None)
             return
-        self._add(rule["text"], panel_messages.rule_message_id(index), rule["icon"], rule["color"],
+        icon = rule["icon"]
+        if not icon and self._icon_of is not None:
+            # Automatic: the entity's own icon, as it is for this state.
+            icon = panel_messages.clean_icon(self._icon_of(rule["entity"]))
+        self._add(rule["text"], panel_messages.rule_message_id(index), icon, rule["color"],
                   panel_messages.SOURCE_RULE, rule["quiet"])

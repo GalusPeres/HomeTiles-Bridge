@@ -169,6 +169,31 @@ class RuleTest(unittest.TestCase):
         self.home.set("binary_sensor.window", "on")
         self.assertEqual(len(self.home.added), 2)
 
+    def test_a_rule_without_an_icon_shows_its_entitys(self):
+        # Automatic in the panel's rule editor (user 2026-12-09): the entity's
+        # own icon at the moment the message shows; a rule's own icon and
+        # color stay, and an entity without an icon leaves the panel's bell.
+        icons = {"binary_sensor.window": "mdi:Window-Open", "sensor.power": None}
+        prepared = []
+        home = self.home
+        sources = SOURCES.MessageSources(
+            add=lambda *args: home.added.append(args), remove=home.removed.append,
+            get_state=home.states.get, track_states=home.track, call_later=home.later,
+            register_ha=home.register, current_ha=dict, dismiss_ha=home.ha_dismissed.append,
+            may_watch=lambda entity: entity in home.released,
+            icon_of=icons.get, prepare_icon=prepared.append)
+        sources.configure(False, 3)
+        self.assertTrue(sources.set_rule(parsed_rule()))
+        self.assertTrue(sources.set_rule(parsed_rule(1, entity="sensor.power", when="above", value="5")))
+        self.assertTrue(sources.set_rule(parsed_rule(2, icon="bell-ring", color="F59E0B")))
+        self.assertEqual(prepared, ["binary_sensor.window", "sensor.power"], "only rules without an icon")
+        home.set("sensor.power", "9")
+        home.set("binary_sensor.window", "on")
+        self.assertEqual(home.added, [
+            ("Window open", "rule_1", None, None, "rule", False),
+            ("Window open", "rule_0", "window-open", None, "rule", False),
+            ("Window open", "rule_2", "bell-ring", "F59E0B", "rule", False)])
+
     def test_waits_its_time(self):
         self.sources.configure(False, 1)
         self.sources.set_rule(parsed_rule(**{"for": 600}))
@@ -287,6 +312,9 @@ class WiringTest(unittest.TestCase):
         self.assertIn('if request["op"] == "config":', notify)
         self.assertIn("self._sources.dismissed(message_id)", notify)
         self.assertIn("self._sources.stop()", notify)
+        self.assertIn('lookup = getattr(self._bridge(), "_search_icon", None)', notify)
+        self.assertIn("entity_icons.async_load_entity_icons(hass, [entity_id])", notify)
+        self.assertIn("icon_of=icon_of, prepare_icon=prepare_icon)", notify)
         bridge = (ROOT / "__init__.py").read_text(encoding="utf-8")
         self.assertIn("def panel_may_watch(self, entity_id: str) -> bool:", bridge)
         self.assertIn("return any(entity_id in entities for entities in self._released.values())", bridge)
