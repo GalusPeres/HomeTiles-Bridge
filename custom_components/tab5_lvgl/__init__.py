@@ -2578,7 +2578,9 @@ class Tab5Bridge:
           # also scenes, scripts and buttons for the Scene tile, 5 = also
           # calendars and their retained `events` topic (Calendar tile), 6 =
           # also vacuums and their `detail` topic (Vacuum tile).
-          "entity_search": 7,  # 7: the radar's places and the Bridge's own cameras
+          # 7: the radar's places and the Bridge's own cameras; 8: the lists
+          # searched only ("icon_sources", "any").
+          "entity_search": 8,
           # This Bridge sends name, unit and icon changes by itself
           # (_handle_state_event), so a panel that reads this flag needs no
           # refresh every minute, only after a reconnect or a lost message.
@@ -3570,6 +3572,16 @@ class Tab5Bridge:
     names = entity_search.LIST_ATTRS.get(key, (key,))
     return _unique_entities([item for name in names for item in self._released.get(name, getattr(self, name, []))])
 
+  def _search_only_entities(self, key: str, full: bool) -> List[str]:
+    """The entities of a list that is searched only (entity_search.py
+    SEARCH_ONLY_DOMAINS): with a Web Admin password every Home Assistant
+    entity of its domains, else every panel's releases of them."""
+    domains = entity_search.SEARCH_ONLY_DOMAINS[key]
+    if full:
+      return [state.entity_id for state in self.hass.states.async_all(domains or None)]
+    released = _unique_entities([item for items in self._released.values() for item in items])
+    return [item for item in released if not domains or entity_search.entity_domain(item) in domains]
+
   def _panel_secured(self) -> bool:
     """The panel's last sealed declaration stated a Web Admin password (it
     declares again whenever the password changes)."""
@@ -3668,7 +3680,9 @@ class Tab5Bridge:
     if request["list"] == entity_search.ENERGY_LIST:
       entries = await self._energy_search_entries(full)
     else:
-      if full:
+      if request["list"] in entity_search.SEARCH_ONLY_DOMAINS:
+        entity_ids = self._search_only_entities(request["list"], full)
+      elif full:
         entity_ids = [state.entity_id for state in self.hass.states.async_all(entity_search.LIST_DOMAINS[request["list"]])]
       else:
         entity_ids = self._released_for_list(request["list"])

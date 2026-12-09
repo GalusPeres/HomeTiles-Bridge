@@ -35,6 +35,19 @@ class SearchModuleTests(unittest.TestCase):
         self.assertEqual(len(parse(json.dumps({"id": 1, "list": "covers", "q": "x" * 500}))["q"]), SEARCH.MAX_QUERY)
         self.assertEqual(parse('{"id":7,"list":"energy","web_auth":true}')["list"], "energy",
                          "The Energy dashboard's sources")
+        # Fields that take an entity of several kinds: searched only, never
+        # declared (user 2026-12-09: a message rule listed only the releases).
+        for key in ("icon_sources", "any"):
+            self.assertEqual(parse(json.dumps({"id": 7, "list": key, "web_auth": True}))["list"], key)
+            self.assertIsNone(SEARCH.clean_lists({key: ["sensor.a"]}).get(key), "never declared")
+        self.assertEqual(SEARCH.SEARCH_ONLY_DOMAINS["any"], (), "every domain")
+        self.assertEqual(set(SEARCH.SEARCH_ONLY_DOMAINS["icon_sources"]),
+                         {"sensor", "binary_sensor", "light", "climate", "cover"} | set(SEARCH.SWITCH_DOMAINS))
+        source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn('if request["list"] in entity_search.SEARCH_ONLY_DOMAINS:', source)
+        self.assertIn("self.hass.states.async_all(domains or None)", source, "a password: every entity")
+        self.assertIn("for items in self._released.values()", source, "else the releases, like panel_may_watch")
+        self.assertIn('"entity_search": 8,', source)
         for bad in ('{"id":-1,"list":"sensors"}', '{"id":true,"list":"sensors"}', '{"id":1,"list":"gas"}',
                     '{"id":1,"list":"sensors","q":5}', '{"id":1,"list":"sensors","o":-1}',
                     '{"id":1,"list":"sensors","o":5001}', '{"id":1,"list":"sensors","o":"60"}', '[]', 'nope', None):
@@ -446,7 +459,7 @@ class WiringTests(BridgeHarness):
                       "scene aliases stay from every entry, served Scene tile ids join them")
         self.assertIn('"scenes": _unique_entities(list(source["scene_map"].values())),', refresh,
                       "the released scenes are a picker list like the others")
-        self.assertIn('"entity_search": 7,', text)
+        self.assertIn('"entity_search": 8,', text)
         self.assertIn('"entities": self._async_handle_entities_command,', text)
         self.assertIn('"tiles": self._async_handle_tiles_command,', text)
         setup = text[text.index("  async def async_setup(self) -> None:"):]

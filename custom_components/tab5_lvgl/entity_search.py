@@ -60,6 +60,16 @@ ENERGY_LIST = "energy"
 # towns by name. A place from the search has the value "geo:<lat>,<lon>".
 PLACES_LIST = "places"
 
+# Web Admin fields that take an entity of several kinds. They are searched
+# only: a panel never declares entities under these names. An empty tuple is
+# every domain.
+# - icon_sources: the entity a tile's icon color follows.
+# - any: the entity a message rule watches (message_sources.py).
+SEARCH_ONLY_DOMAINS: Dict[str, Tuple[str, ...]] = {
+  "icon_sources": ("sensor", "binary_sensor", "light") + SWITCH_DOMAINS + ("climate", "cover"),
+  "any": (),
+}
+
 # Bridge entity list attributes of each picker list.
 LIST_ATTRS: Dict[str, Tuple[str, ...]] = {
   "sensors": ("sensors",), "binary_sensors": ("binary_sensors",), "numbers": ("numbers",),
@@ -92,7 +102,7 @@ def parse_search(body: Any) -> Optional[Dict[str, Any]]:
   if isinstance(request_id, bool) or not isinstance(request_id, int) or not 0 <= request_id <= 0xFFFFFFFF:
     return None
   key = data.get("list")
-  if key not in LIST_DOMAINS and key not in (ENERGY_LIST, PLACES_LIST):
+  if key not in LIST_DOMAINS and key not in SEARCH_ONLY_DOMAINS and key not in (ENERGY_LIST, PLACES_LIST):
     return None
   query = data.get("q", "")
   if not isinstance(query, str):
