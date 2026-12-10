@@ -368,11 +368,15 @@ SECURE_START_REKEY_DELAY_S = 3.0
 PAIRING_TICK_S = 1.0
 # Panel history requests are a few hundred bytes of JSON.
 HISTORY_REQUEST_MAX_BYTES = 2048
-# Source covers from HA media_player_proxy can be 200-500 KB (HD album art).
+# Source covers from HA media_player_proxy are often 200-500 KB (HD album art);
+# internet radio stations (LMS/Squeezelite) send 3 MB and more (Bridge #23).
 # Pillow prepares one 240x240 cover for both the compact tile and the larger
-# popup. Older firmware accepts the same payload fields and JPEG format and
-# applies its existing smaller decode limit, so this stays backwards compatible.
-MEDIA_COVER_FETCH_MAX_BYTES = 1_500_000
+# popup, so the source size never reaches the panel: covers take the same
+# limit and time as an image entity's picture. Older firmware accepts the same
+# payload fields and JPEG format and applies its existing smaller decode limit,
+# so this stays backwards compatible.
+MEDIA_COVER_FETCH_MAX_BYTES = 12_000_000
+MEDIA_COVER_FETCH_TIMEOUT_S = 10
 # An image entity's picture may be a full-size photo or screenshot.
 IMAGE_PICTURE_MAX_BYTES = 12_000_000
 IMAGE_PICTURE_TIMEOUT_S = 10
@@ -770,7 +774,7 @@ def _create_image_service(hass: HomeAssistant, runtime: LinkRuntime) -> ImageSer
   async def fetch(url: str, limit: int = MEDIA_COVER_FETCH_MAX_BYTES) -> Optional[bytes]:
     try:
       session = async_get_clientsession(hass)
-      async with session.get(url, timeout=5) as response:
+      async with session.get(url, timeout=IMAGE_PICTURE_TIMEOUT_S) as response:
         if response.status != 200:
           return None
         chunks: List[bytes] = []
@@ -3327,7 +3331,7 @@ class Tab5Bridge:
     failure, which is logged (rate-limited)."""
     try:
       session = async_get_clientsession(self.hass)
-      async with session.get(url, timeout=5) as response:
+      async with session.get(url, timeout=MEDIA_COVER_FETCH_TIMEOUT_S) as response:
         if response.status != 200:
           self._log_media_cover_warning(
             entity_id,

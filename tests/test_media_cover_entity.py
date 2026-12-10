@@ -26,6 +26,8 @@ PROXY = "https://hass.home/api/media_player_proxy/media_player.homepod?token=abc
 CDN = "https://i.scdn.co/image/song.jpg"
 JPEG = b"\xff\xd8\xff\xe0" + b"j" * 64
 CDN_JPEG = b"\xff\xd8\xff\xe0" + b"c" * 64
+# The Bridge's MEDIA_COVER_FETCH_MAX_BYTES (test_media_cover_fetch_limit checks it).
+COVER_FETCH_LIMIT = 12_000_000
 
 
 class CertificateError(Exception):
@@ -109,7 +111,9 @@ def scope(web, log):
         "ImageService": lambda broker, **parts: parts,
         "_resize_media_cover": lambda data: (data, "image/jpeg"),
         "MEDIA_COVER_ENTITY_TIMEOUT_S": 10,
-        "MEDIA_COVER_FETCH_MAX_BYTES": 1_500_000,
+        "MEDIA_COVER_FETCH_TIMEOUT_S": 10,
+        "IMAGE_PICTURE_TIMEOUT_S": 10,
+        "MEDIA_COVER_FETCH_MAX_BYTES": COVER_FETCH_LIMIT,
         "MEDIA_COVER_MAX_BYTES": 14000,
         "MEDIA_COVER_CACHE_MAX": 24,
         "MEDIA_COVER_WARNING_INTERVAL_SECONDS": 15 * 60,
@@ -225,7 +229,8 @@ class LinkPictureTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.web.urls, [CDN])
 
     async def test_an_oversized_player_picture_is_dropped(self):
-        parts = self.service({PLAYER: Player(picture=(b"x" * 1_500_001, "image/jpeg"))}, {"entity_picture": PROXY})
+        parts = self.service({PLAYER: Player(picture=(b"x" * (COVER_FETCH_LIMIT + 1), "image/jpeg"))},
+                             {"entity_picture": PROXY})
         self.assertIsNone(await parts["source"](PLAYER).load())
 
 
