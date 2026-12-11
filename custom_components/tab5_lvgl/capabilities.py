@@ -14,7 +14,7 @@ def normalise_capabilities(value: Any) -> dict[str, bool]:
     result = {}
     for key in ("audio_input", "audio_output", "battery_soc", "display_rotation", "display_theme",
                 "legacy_external_temperature", "local_camera", "local_camera_stream", "messages",
-                "view_navigation"):
+                "screensaver_control", "view_navigation"):
         if key in value:
             if type(value[key]) is not bool:
                 raise ValueError("invalid_capabilities")

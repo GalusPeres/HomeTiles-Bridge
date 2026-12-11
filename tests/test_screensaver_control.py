@@ -10,12 +10,34 @@ after and Back to Home after ("Never" switches either off).
 from __future__ import annotations
 
 import json
+import re
 import unittest
 
-from test_view_navigation import ROOT
+from test_view_navigation import ROOT, load_module
 
 
 class ScreensaverControlTest(unittest.TestCase):
+    def test_announced_capability_survives_the_config_message(self):
+        # v0.9.10b9 dropped it here: the config message keeps only the keys
+        # normalise_capabilities lists, so the switch and selects never came.
+        caps = load_module("capabilities")
+        data = {"capabilities": caps.normalise_capabilities(
+            {"view_navigation": True, "screensaver_control": True})}
+        self.assertTrue(caps.supports(data, "screensaver_control"))
+        self.assertFalse(caps.supports({"capabilities": {}}, "screensaver_control"))
+
+    def test_every_announced_only_capability_passes_the_filter(self):
+        # A capability that is never inferred exists only through the panel's
+        # announcement, so the filter must keep every one of them.
+        caps = load_module("capabilities")
+        source = (ROOT / "capabilities.py").read_text(encoding="utf-8")
+        start = source.index('if capability in ("view_navigation"')
+        listed = re.findall(r'"([a-z_]+)"', source[start:source.index("):", start)])
+        self.assertIn("screensaver_control", listed)
+        for capability in listed:
+            data = {"capabilities": caps.normalise_capabilities({capability: True})}
+            self.assertTrue(caps.supports(data, capability), capability)
+
     def test_capability_is_never_inferred(self):
         source = (ROOT / "capabilities.py").read_text(encoding="utf-8")
         start = source.index('if capability in ("view_navigation"')
