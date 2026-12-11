@@ -47,7 +47,7 @@ class SearchModuleTests(unittest.TestCase):
         self.assertIn('if request["list"] in entity_search.SEARCH_ONLY_DOMAINS:', source)
         self.assertIn("self.hass.states.async_all(domains or None)", source, "a password: every entity")
         self.assertIn("for items in self._released.values()", source, "else the releases, like panel_may_watch")
-        self.assertIn('"entity_search": 8,', source)
+        self.assertIn('"entity_search": 9,', source)
         for bad in ('{"id":-1,"list":"sensors"}', '{"id":true,"list":"sensors"}', '{"id":1,"list":"gas"}',
                     '{"id":1,"list":"sensors","q":5}', '{"id":1,"list":"sensors","o":-1}',
                     '{"id":1,"list":"sensors","o":5001}', '{"id":1,"list":"sensors","o":"60"}', '[]', 'nope', None):
@@ -459,7 +459,7 @@ class WiringTests(BridgeHarness):
                       "scene aliases stay from every entry, served Scene tile ids join them")
         self.assertIn('"scenes": _unique_entities(list(source["scene_map"].values())),', refresh,
                       "the released scenes are a picker list like the others")
-        self.assertIn('"entity_search": 8,', text)
+        self.assertIn('"entity_search": 9,', text)
         self.assertIn('"entities": self._async_handle_entities_command,', text)
         self.assertIn('"tiles": self._async_handle_tiles_command,', text)
         setup = text[text.index("  async def async_setup(self) -> None:"):]

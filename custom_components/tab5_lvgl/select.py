@@ -33,6 +33,8 @@ from .const import (
     SLEEP_OPTIONS,
     TOPIC_DISPLAY_ROTATION,
     TOPIC_DISPLAY_THEME,
+    TOPIC_HOME_AFTER,
+    TOPIC_SCREENSAVER_AFTER,
     TOPIC_SLEEP_MAINS,
 )
 from .device_helpers import (
@@ -59,6 +61,15 @@ async def async_setup_entry(
         ),
     ]
     capabilities = merged_capabilities_data(entry)
+    # The screensaver's and Back to Home's times (#176), the sleep select's
+    # steps and "Never".
+    if supports(capabilities, "screensaver_control"):
+        entities.append(Tab5SleepSelect(
+            entry, base_topic, TOPIC_SCREENSAVER_AFTER,
+            f"{entry_device_id(entry)}_screensaver_after", "screensaver_after", "mdi:timer-sand"))
+        entities.append(Tab5SleepSelect(
+            entry, base_topic, TOPIC_HOME_AFTER,
+            f"{entry_device_id(entry)}_home_after", "home_after", "mdi:home-clock-outline"))
     if supports(capabilities, "view_navigation"):
         entities.append(HomeTilesViewSelect(entry, base_topic))
     if supports(capabilities, "audio_input"):

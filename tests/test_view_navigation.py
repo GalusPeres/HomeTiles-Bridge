@@ -99,6 +99,20 @@ class ViewNavigationTest(unittest.TestCase):
         self.assertTrue(view.catalog(catalog()))
         self.assertNotIn("full:12", view.targets)
 
+    def test_screensaver_target_beside_home(self):
+        # #176 (level 9): the panel lists the screensaver beside Home; choosing
+        # it sends its target, and while it shows the select shows it.
+        saver = {"id": "screensaver", "label": "Screensaver"}
+        listed = catalog(targets=catalog()["targets"][:1] + [saver] + catalog()["targets"][1:])
+        self.assertTrue(self.view.catalog(listed))
+        self.assertTrue(self.view.publish(100))
+        self.assertEqual(self.view.options[:2], ["Home", "Screensaver"])
+        self.assertEqual(self.view.command("Screensaver", 11)["target"], "screensaver")
+        self.assertTrue(self.view.state(state(current="screensaver", mode="screensaver", sequence=1), 11))
+        self.assertEqual(self.view.current_label(), "Screensaver")
+        # Any other view ends it on the panel.
+        self.assertEqual(self.view.command("Home", 12)["target"], "home")
+
     def test_manual_navigation_close_pin_sleep_and_screensaver_do_not_send(self):
         for current, mode in [("folder:1", "folder"), ("tile:12", "popup"),
                               ("folder:1", "folder"), (None, "pin"),

@@ -35,7 +35,8 @@ def supports(data: Mapping[str, Any], capability: str) -> bool:
     if capability in explicit:
         return explicit[capability] is True
     if capability in ("view_navigation", "local_camera", "local_camera_stream", "audio_output",
-                      "audio_input", "display_theme", "display_rotation", "messages"):
+                      "audio_input", "display_theme", "display_rotation", "messages",
+                      "screensaver_control"):
         # Never inferred: only firmware that announces it can answer requests.
         return False
     # No fixed external channel exists once firmware announces local I/O,

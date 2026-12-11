@@ -2583,8 +2583,9 @@ class Tab5Bridge:
           # calendars and their retained `events` topic (Calendar tile), 6 =
           # also vacuums and their `detail` topic (Vacuum tile).
           # 7: the radar's places and the Bridge's own cameras; 8: the lists
-          # searched only ("icon_sources", "any").
-          "entity_search": 8,
+          # searched only ("icon_sources", "any"); 9: the View select takes
+          # the panel's "screensaver" target (#176).
+          "entity_search": 9,
           # This Bridge sends name, unit and icon changes by itself
           # (_handle_state_event), so a panel that reads this flag needs no
           # refresh every minute, only after a reconnect or a lost message.

@@ -286,6 +286,34 @@
           "westminster": "Westminster",
           "off": "Apagado"
         }
+      },
+      "screensaver_after": {
+        "name": "Salvapantallas tras",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Nunca"
+        }
+      },
+      "home_after": {
+        "name": "Volver al inicio tras",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Nunca"
+        }
       }
     },
     "switch": {
@@ -303,6 +331,9 @@
       },
       "display_standby": {
         "name": "Reposo de la pantalla"
+      },
+      "screensaver": {
+        "name": "Salvapantallas"
       }
     },
     "binary_sensor": {

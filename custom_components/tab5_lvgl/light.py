@@ -88,7 +88,8 @@ class Tab5DisplayLight(LightEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "display_brightness"
     _attr_icon = "mdi:brightness-6"
-    _attr_entity_category = EntityCategory.CONFIG
+    # A control like a lamp, no setting (#176, user 2026-12-11): it acts at
+    # once, so it sits under Controls.
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
     _attr_color_mode = ColorMode.BRIGHTNESS
 

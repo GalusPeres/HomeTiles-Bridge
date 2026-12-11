@@ -286,6 +286,34 @@
           "westminster": "Westminster",
           "off": "D\u00e9sactiv\u00e9"
         }
+      },
+      "screensaver_after": {
+        "name": "Écran de veille après",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Jamais"
+        }
+      },
+      "home_after": {
+        "name": "Retour à l'accueil après",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Jamais"
+        }
       }
     },
     "switch": {
@@ -303,6 +331,9 @@
       },
       "display_standby": {
         "name": "Veille de l'\u00e9cran"
+      },
+      "screensaver": {
+        "name": "Écran de veille"
       }
     },
     "binary_sensor": {

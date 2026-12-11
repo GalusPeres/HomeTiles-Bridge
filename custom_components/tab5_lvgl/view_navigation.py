@@ -11,7 +11,8 @@ MAX_TARGETS_PER_PAGE = 65
 # The panel lists these under "full_targets" (older Bridges ignore that key)
 # and reports the full screen as "full": true next to the tile's target.
 MAX_FULL_TARGETS_PER_PAGE = 64
-_TARGET = re.compile(r"(?:home|(?:folder|tile):[1-9][0-9]{0,4})\Z")
+# "screensaver" (#176): the panel lists it beside Home for this Bridge level.
+_TARGET = re.compile(r"(?:home|screensaver|(?:folder|tile):[1-9][0-9]{0,4})\Z")
 _FULL_TARGET = re.compile(r"full:([1-9][0-9]{0,4})\Z")
 _SESSION = re.compile(r"[0-9a-f]{32}\Z")
 # Home Assistant warns when a select's options (its capabilities) change more

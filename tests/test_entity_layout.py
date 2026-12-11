@@ -5,6 +5,9 @@ Configuration and sorts every group by name. The Camera switch sat under
 Controls while the Microphone switch sat under Configuration, the wake word
 list mixed "Off" into the words, "Display Rotation" and "Display Sleep" were
 hard-coded English names and a leftover battery auto-sleep select remained.
+The rule (user 2026-12-11, #176): Controls is what the panel does now or
+should do now (the view, the screensaver, Display Standby, its brightness),
+Configuration how it behaves (times, permissions, design, rotation).
 """
 
 from __future__ import annotations
@@ -22,10 +25,8 @@ CONFIG = {
     ("switch", "HomeTilesWakeListenSwitch"),
     ("switch", "HomeTilesLocalCameraSwitch"),
     ("switch", "Tab5RotateSwitch"),
-    ("switch", "Tab5DisplaySleepSwitch"),
     ("select", "Tab5SleepSelect"),
     ("select", "HomeTilesWakeWordSelect"),
-    ("light", "Tab5DisplayLight"),
     ("light", "Tab5ScreensaverBrightnessLight"),
 }
 # Things to use or watch: Controls and Sensors.
@@ -34,6 +35,9 @@ NOT_CONFIG = {
     ("button", "HomeTilesAssistButton"),
     ("media_player", "HomeTilesSpeaker"),
     ("select", "HomeTilesViewSelect"),
+    ("switch", "HomeTilesScreensaverSwitch"),
+    ("switch", "Tab5DisplaySleepSwitch"),
+    ("light", "Tab5DisplayLight"),
 }
 
 

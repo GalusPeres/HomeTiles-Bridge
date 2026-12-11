@@ -22,7 +22,13 @@ from .assist import (
 )
 from .capabilities import merged_capabilities_data, supports
 from .command_channel import entry_pairing_key
-from .const import DOMAIN, LOCAL_CAMERA_MAX_BYTES, TOPIC_DISPLAY_ROTATE, TOPIC_DISPLAY_SLEEP
+from .const import (
+    DOMAIN,
+    LOCAL_CAMERA_MAX_BYTES,
+    TOPIC_DISPLAY_ROTATE,
+    TOPIC_DISPLAY_SLEEP,
+    TOPIC_SCREENSAVER,
+)
 from .device_helpers import (
     command_topic,
     entry_base_topic,
@@ -72,7 +78,63 @@ async def async_setup_entry(
     if supports(merged_capabilities_data(entry), "audio_input"):
         entities.append(HomeTilesMicrophoneSwitch(entry, base_topic))
         entities.append(HomeTilesWakeListenSwitch(entry, base_topic))
+    # The screensaver from Home Assistant (#176).
+    if supports(merged_capabilities_data(entry), "screensaver_control"):
+        entities.append(HomeTilesScreensaverSwitch(entry, base_topic))
     async_add_entities(entities)
+
+
+class HomeTilesScreensaverSwitch(SwitchEntity):
+    """The panel's screensaver now (#176): on shows it, off ends it and shows Home.
+
+    Its state is the View state's mode (view_navigation.py), so it also turns
+    on when the screensaver starts by itself.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "screensaver"
+    _attr_icon = "mdi:monitor-shimmer"
+    _attr_should_poll = False
+
+    def __init__(self, entry: ConfigEntry, base_topic: str) -> None:
+        self._attr_device_info = entry_device_info(entry)
+        self._attr_unique_id = f"{entry_device_id(entry)}_screensaver"
+        self._topic_cmd = command_topic(base_topic, TOPIC_SCREENSAVER)
+        self._topic_state = state_topic(base_topic, "view")
+        self._unsub_state = None
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+
+        async def _handle_state(msg: mqtt.ReceiveMessage) -> None:
+            if len(msg.payload) > 1024:
+                return
+            try:
+                payload = json.loads(msg.payload)
+            except (TypeError, ValueError):
+                return
+            if not isinstance(payload, dict) or not isinstance(payload.get("mode"), str):
+                return
+            self._attr_is_on = payload["mode"] == "screensaver"
+            self.async_write_ha_state()
+
+        self._unsub_state = await mqtt.async_subscribe(self.hass, self._topic_state, _handle_state)
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._unsub_state:
+            self._unsub_state()
+            self._unsub_state = None
+        await super().async_will_remove_from_hass()
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await mqtt.async_publish(self.hass, self._topic_cmd, "ON", qos=0, retain=False)
+        self._attr_is_on = True
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await mqtt.async_publish(self.hass, self._topic_cmd, "OFF", qos=0, retain=False)
+        self._attr_is_on = False
+        self.async_write_ha_state()
 
 
 class HomeTilesMicrophoneSwitch(SwitchEntity):
@@ -464,12 +526,15 @@ class Tab5RotateSwitch(SwitchEntity):
 
 
 class Tab5DisplaySleepSwitch(SwitchEntity):
-    """Switch to sleep/wake the display immediately."""
+    """Switch to sleep/wake the display immediately.
+
+    A control, not a setting (#176, user 2026-12-11): what the panel does now
+    sits under Controls, how it behaves under Configuration.
+    """
 
     _attr_has_entity_name = True
     _attr_translation_key = "display_standby"
     _attr_icon = "mdi:sleep"
-    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, entry: ConfigEntry, base_topic: str) -> None:
         self._entry = entry

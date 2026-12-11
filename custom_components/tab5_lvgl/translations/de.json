@@ -286,6 +286,34 @@
           "westminster": "Westminster",
           "off": "Aus"
         }
+      },
+      "screensaver_after": {
+        "name": "Bildschirmschoner nach",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Nie"
+        }
+      },
+      "home_after": {
+        "name": "Zurück zu Home nach",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Nie"
+        }
       }
     },
     "switch": {
@@ -303,6 +331,9 @@
       },
       "display_standby": {
         "name": "Display Standby"
+      },
+      "screensaver": {
+        "name": "Bildschirmschoner"
       }
     },
     "binary_sensor": {

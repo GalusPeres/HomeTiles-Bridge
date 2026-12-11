@@ -281,6 +281,34 @@
           "westminster": "Westminster",
           "off": "Off"
         }
+      },
+      "screensaver_after": {
+        "name": "Screensaver After",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Never"
+        }
+      },
+      "home_after": {
+        "name": "Back to Home After",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min",
+          "never": "Never"
+        }
       }
     },
     "switch": {
@@ -298,6 +326,9 @@
       },
       "display_standby": {
         "name": "Display Standby"
+      },
+      "screensaver": {
+        "name": "Screensaver"
       }
     },
     "binary_sensor": {

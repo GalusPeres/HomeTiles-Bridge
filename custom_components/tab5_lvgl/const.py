@@ -88,6 +88,12 @@ TOPIC_DISPLAY_THEME = "display_theme"
 TOPIC_DISPLAY_ROTATION = "display_rotation"
 TOPIC_DISPLAY_SLEEP = "display_sleep"
 TOPIC_SLEEP_MAINS = "sleep_mains"
+# The screensaver from Home Assistant (#176, capability screensaver_control):
+# ON shows it, OFF ends it and shows Home; its state is the View state's mode.
+# Its time and Back to Home's take the sleep select's steps.
+TOPIC_SCREENSAVER = "screensaver"
+TOPIC_SCREENSAVER_AFTER = "screensaver_after"
+TOPIC_HOME_AFTER = "home_after"
 TOPIC_SENSOR_SOC = "soc_pct"
 
 # Auto-sleep options: stable Home Assistant option keys (translated as
