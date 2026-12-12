@@ -211,7 +211,7 @@ class SoundWiringTest(unittest.TestCase):
         self.assertIn("chime_level(speaker.volume, request[\"volume\"])", handler)
         self.assertIn("if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):",
                       handler)
-        play = source[source.index("async def async_play_on_speaker"):source.index("def panel_may_watch")]
+        play = source[source.index("async def async_play_on_speaker"):source.index("async def async_duck_speakers")]
         # The player's own volume is never set: its music comes back at its level.
         self.assertNotIn("volume_set", play)
         self.assertIn("if level <= 0:", play)

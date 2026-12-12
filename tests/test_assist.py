@@ -707,10 +707,16 @@ class FakeHass:
 class SealingBridge:
     def __init__(self):
         self.assist = []
+        self.views = []
         self.audio = []
 
     async def async_publish_assist_command(self, text):
-        self.assist.append(json.loads(text))
+        command = json.loads(text)
+        # The Assist card's commands (assist_view.py) are tested on their own.
+        if command.get("op") == "view":
+            self.views.append(command)
+        else:
+            self.assist.append(command)
 
     async def async_publish_audio_command(self, text):
         self.audio.append(json.loads(text))
@@ -773,8 +779,13 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
         self.pipeline_done.set()
 
     def assist_commands(self):
+        """The capture commands; the Assist card's are view_commands()."""
         return [payload for topic, payload, _, _ in self.mqtt.published
-                if topic == f"{BASE}/cmnd/assist"]
+                if topic == f"{BASE}/cmnd/assist" and payload.get("op") != "view"]
+
+    def view_commands(self):
+        return [payload for topic, payload, _, _ in self.mqtt.published
+                if topic == f"{BASE}/cmnd/assist" and payload.get("op") == "view"]
 
     def audio_commands(self):
         return [payload for topic, payload, _, _ in self.mqtt.published
@@ -1016,6 +1027,11 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(satellite.tts_finished, 1)
         self.assertIsNone(satellite._tts_timer)
         self.assertIsNone(satellite._session)
+        # The panel's Assist card (assist_view.py): the run, what was heard,
+        # then its end once the answer was spoken (user 2026-12-12).
+        await settle()
+        self.assertEqual([(c["state"], c.get("text")) for c in self.view_commands()],
+                         [("run", None), ("heard", "hi"), ("end", None)])
         # Late frames of the finished session go nowhere.
         await self.send_frames(session_id, 1, start=5)
 

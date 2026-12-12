@@ -10,10 +10,13 @@ MQTT contract (base = the panel base topic, firmware
 src/audio/audio_out_contract.h):
 
   {base}/stat/sound   panel -> Bridge, QoS 0, not retained:
-      {"v":1,"op":"speakers","panel":true,
+      {"v":1,"op":"speakers","panel":true,"duck":30,
        "speakers":[{"entity":"media_player.living_room","volume":40}]}
           on every connect and after every change. "panel":false: Assist's
-          answers no longer play on the panel itself.
+          answers no longer play on the panel itself. "duck" (optional,
+          100 without it): while Assist listens and answers, the speakers of
+          the list that play music go to this percent of their volume and
+          back to it afterwards.
       {"v":1,"op":"chime","chime":3,"repeats":2,"volume":75}
           a built-in chime (chime_audio.py id) `repeats` times on every
           media player of the list, at the speaker's volume times "volume"
@@ -75,6 +78,8 @@ class SoundTargets:
     speakers: tuple[Speaker, ...] = ()
     # The panel sent a list (firmware with the Audio page).
     announced: bool = False
+    # Percent of their volume the speakers play music at while Assist runs.
+    duck: int = 100
 
     def volume_of(self, entity: str) -> Optional[int]:
         for speaker in self.speakers:
@@ -122,7 +127,10 @@ def parse_request(payload: Any) -> Optional[dict[str, Any]]:
             if not valid_entity(entity) or volume is None or any(s.entity == entity for s in parsed):
                 return None
             parsed.append(Speaker(entity, volume))
-        return {"op": op, "targets": SoundTargets(panel, tuple(parsed), True)}
+        duck = payload.get("duck", 100)
+        if _percent(duck) is None:
+            return None
+        return {"op": op, "targets": SoundTargets(panel, tuple(parsed), True, duck)}
     if op == "chime":
         chime = payload.get("chime")
         repeats = payload.get("repeats")
@@ -255,3 +263,32 @@ def audio_seconds(extension: str, data: bytes) -> float:
     if seconds <= 0.0:
         seconds = len(data or b"") / 16000.0 if data else DEFAULT_ANSWER_SECONDS
     return max(0.5, min(MAX_ANSWER_SECONDS, seconds))
+
+
+# Assist's music ducking (sound_targets "duck"): a lowered volume within this
+# of the one set counts as untouched, so the restore never overrides a
+# volume somebody changed meanwhile.
+DUCK_TOLERANCE = 0.02
+# A run that never ends restores the music after this.
+DUCK_MAX_S = 90.0
+
+
+def duck_volume(state: Optional[str], volume: Any, duck: int) -> Optional[tuple[float, float]]:
+    """(saved, lowered) for a speaker that plays music, else None: only a
+    playing player with a known volume is lowered, and only when it gets
+    quieter."""
+    if state != "playing" or isinstance(volume, bool) or not isinstance(volume, (int, float)):
+        return None
+    if not 0 <= duck < 100 or not 0.0 < float(volume) <= 1.0:
+        return None
+    lowered = round(float(volume) * duck / 100.0, 3)
+    if lowered >= float(volume):
+        return None
+    return float(volume), lowered
+
+
+def restore_due(current: Any, lowered: float) -> bool:
+    """The speaker still plays at the lowered volume: put it back."""
+    if isinstance(current, bool) or not isinstance(current, (int, float)):
+        return False
+    return abs(float(current) - lowered) <= DUCK_TOLERANCE

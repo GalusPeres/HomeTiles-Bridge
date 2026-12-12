@@ -74,6 +74,7 @@ from .local_camera import RateLimitedWarnings, parse_connected
 from . import speaker
 from . import voice_timers
 from .timer_host import PanelTimersMixin
+from .assist_view import answer_text, build_view_command, heard_text
 from .sound_targets import (
     DEFAULT_ANSWER_SECONDS,
     audio_seconds,
@@ -139,6 +140,8 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         self._mic_withdrawn = False
         self._tts_started = False
         self._tts_request_id: str | None = None
+        # A run showed on the panel's Assist card; its end closes it.
+        self._run_viewed = False
         self._tts_timer: asyncio.TimerHandle | None = None
         # The panel's speaker takes Bridge-decoded clips (its retained status).
         self._speaker_streams = False
@@ -520,6 +523,15 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         event_type = event.type
         if event_type in _STOP_EVENTS:
             self._request_stop(self._session)
+        if event_type is PipelineEventType.RUN_START:
+            self._run_viewed = True
+            self.hass.async_create_task(self._async_view_start(event.data))
+        elif event_type is PipelineEventType.STT_END:
+            self._send_view("heard", heard_text(event.data))
+        elif event_type is PipelineEventType.INTENT_END:
+            text = answer_text(event.data)
+            if text:
+                self._send_view("answer", text)
         if event_type is PipelineEventType.TTS_START:
             self._tts_started = True
         elif event_type is PipelineEventType.TTS_END:
@@ -528,7 +540,45 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
             if self._tts_started and self._tts_request_id is None:
                 # TTS started but produced nothing playable.
                 self._finish_tts()
+            elif not self._tts_started and self._tts_request_id is None:
+                # Nothing to say (nothing heard, an error): the card closes and
+                # the music comes back now.
+                self._end_view()
             self._tts_started = False
+
+    # The panel's Assist card (assist_view.py) and the music around it ---
+
+    def _send_view(self, state: str, text: str | None = None, pipeline: str | None = None) -> None:
+        self.hass.async_create_task(self._async_send_assist(build_view_command(state, text, pipeline)))
+
+    async def _async_view_start(self, data) -> None:
+        """The run's start: the chosen assistant's name on the card, and the
+        music on the Audio page's speakers lowered (sound_targets "duck")."""
+        name = None
+        try:
+            from homeassistant.components.assist_pipeline import async_get_pipeline  # noqa: PLC0415
+
+            pipeline = async_get_pipeline(self.hass, (data or {}).get("pipeline"))
+            name = getattr(pipeline, "name", None)
+        except Exception:  # noqa: BLE001 - the card shows without a name
+            name = None
+        await self._async_send_assist(build_view_command("run", pipeline=name))
+        bridge = self._bridge()
+        duck = getattr(bridge, "async_duck_speakers", None)
+        if duck is not None:
+            await duck()
+
+    @callback
+    def _end_view(self) -> None:
+        """The run is over and its answer spoken: the card closes, the music
+        goes back to its volume."""
+        if not getattr(self, "_run_viewed", False):
+            return
+        self._run_viewed = False
+        self._send_view("end")
+        restore = getattr(self._bridge(), "async_restore_speakers", None)
+        if restore is not None:
+            self.hass.async_create_task(restore())
 
     @callback
     def _play_answer(self, data) -> None:
@@ -626,3 +676,4 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         self._cancel_tts_timer()
         if had_answer and self.hass is not None:
             self.tts_response_finished()
+            self._end_view()
