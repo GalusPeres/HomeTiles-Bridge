@@ -319,7 +319,7 @@ from .sound_targets import (
   chime_level,
   chime_path,
   parse_request as parse_sound_request,
-  play_media_data,
+  play_call,
   sound_status_topic,
   speaker_level,
 )
@@ -3700,9 +3700,15 @@ class Tab5Bridge:
       features = 0
     announce = bool(features & MediaPlayerEntityFeature.MEDIA_ANNOUNCE)
     url = async_process_play_media_url(self.hass, path_or_url)
+    # The integration decides where the announcement's level goes (Sonos,
+    # Squeezebox, Music Assistant).
+    registry_entry = er.async_get(self.hass).async_get(entity_id)
+    platform = str(getattr(registry_entry, "platform", "") or "")
+    domain, service, data = play_call(platform, entity_id, url, level, announce)
+    if domain != "media_player" and not self.hass.services.has_service(domain, service):
+      domain, service, data = play_call("", entity_id, url, level, announce)
     try:
-      await self.hass.services.async_call(
-        "media_player", "play_media", play_media_data(entity_id, url, level, announce), blocking=False)
+      await self.hass.services.async_call(domain, service, data, blocking=False)
     except Exception as err:  # noqa: BLE001 - one speaker must not stop the others
       _LOGGER.warning("HomeTiles sound for %s on %s failed: %s", self.base_topic, entity_id, err)
       return False

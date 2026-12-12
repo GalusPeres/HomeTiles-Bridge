@@ -151,12 +151,14 @@ def speaker_level(speaker_volume: int) -> int:
     return max(0, min(100, int(speaker_volume)))
 
 
-def play_media_data(entity: str, url: str, level: int, announce: bool) -> dict[str, Any]:
+def play_media_data(entity: str, url: str, level: int, announce: bool,
+                    platform: str = "sonos") -> dict[str, Any]:
     """media_player.play_media service data for one sound. "announce" plays
-    it over what is playing: Sonos lowers its music and restores it to the
-    same level afterwards. "extra.volume" is the level of that one
-    announcement in percent (Sonos: 0..100, like its docs' `volume: 20`);
-    the player's own volume is never changed."""
+    it over what is playing: the player lowers its music and restores it to
+    the same level afterwards. The announcement's own level goes where the
+    player's integration takes it: Sonos "extra.volume" in percent (its
+    docs' `volume: 20`), Squeezebox "extra.announce_volume" 0..1; others play
+    it at their own volume. The player's own volume is never changed."""
     data: dict[str, Any] = {
         "entity_id": entity,
         "media_content_id": url,
@@ -164,8 +166,21 @@ def play_media_data(entity: str, url: str, level: int, announce: bool) -> dict[s
     }
     if announce:
         data["announce"] = True
-        data["extra"] = {"volume": level}
+        if platform == "sonos":
+            data["extra"] = {"volume": level}
+        elif platform == "squeezebox":
+            data["extra"] = {"announce_volume": round(level / 100.0, 2)}
     return data
+
+
+def play_call(platform: str, entity: str, url: str, level: int, announce: bool) -> tuple[str, str, dict[str, Any]]:
+    """The service for one sound on a media player of this integration:
+    Music Assistant's own announcement (it pauses and resumes the music and
+    takes "announce_volume" in percent), else media_player.play_media."""
+    if platform == "music_assistant":
+        return "music_assistant", "play_announcement", {
+            "entity_id": entity, "url": url, "announce_volume": level}
+    return "media_player", "play_media", play_media_data(entity, url, level, announce, platform)
 
 
 @dataclass

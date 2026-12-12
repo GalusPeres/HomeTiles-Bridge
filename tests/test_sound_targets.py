@@ -90,6 +90,25 @@ class SoundRequestTest(unittest.TestCase):
             "announce": True, "extra": {"volume": 30}})
         self.assertNotIn("announce", TARGETS.play_media_data("media_player.x", "http://h/a.wav", 30, False))
 
+    def test_each_integration_gets_its_announcement_level(self):
+        # Sonos: percent in extra.volume; Squeezebox: 0..1 in
+        # extra.announce_volume; Music Assistant: its own announcement with
+        # announce_volume in percent; others: their own volume, untouched.
+        url = "http://h/a.wav"
+        self.assertEqual(TARGETS.play_call("sonos", "media_player.x", url, 30, True)[2]["extra"], {"volume": 30})
+        self.assertEqual(TARGETS.play_call("squeezebox", "media_player.x", url, 30, True)[2]["extra"],
+                         {"announce_volume": 0.3})
+        self.assertEqual(TARGETS.play_call("music_assistant", "media_player.x", url, 30, True),
+                         ("music_assistant", "play_announcement",
+                          {"entity_id": "media_player.x", "url": url, "announce_volume": 30}))
+        esphome = TARGETS.play_call("esphome", "media_player.x", url, 30, True)
+        self.assertEqual(esphome[:2], ("media_player", "play_media"))
+        self.assertTrue(esphome[2]["announce"])
+        self.assertNotIn("extra", esphome[2])
+        cast = TARGETS.play_call("cast", "media_player.x", url, 30, False)[2]
+        self.assertNotIn("announce", cast)
+        self.assertNotIn("extra", cast)
+
     def test_the_limiter_drops_a_flood(self):
         limiter = TARGETS.RequestLimiter()
         allowed = [limiter.allow(100.0 + i * 0.1) for i in range(12)]
@@ -190,8 +209,9 @@ class SoundWiringTest(unittest.TestCase):
         self.assertNotIn("volume_set", play)
         self.assertIn("if level <= 0:", play)
         self.assertIn("MediaPlayerEntityFeature.MEDIA_ANNOUNCE", play)
+        self.assertIn("play_call(platform, entity_id, url, level, announce)", play)
+        self.assertIn("er.async_get(self.hass).async_get(entity_id)", play)
         self.assertIn("async_process_play_media_url(self.hass, path_or_url)", play)
-        self.assertIn('"media_player", "play_media"', play)
         may = source[source.index("def panel_may_play_on"):source.index("async def _async_handle_sound_request")]
         self.assertIn("if self._panel_secured():", may)
         self.assertIn("self._released.values()", may)
