@@ -22,6 +22,7 @@ from homeassistant.components import network as ha_network
 from homeassistant.components import persistent_notification
 from homeassistant.components.weather import WeatherEntityFeature
 from homeassistant.components.weather.const import DATA_COMPONENT as WEATHER_DATA_COMPONENT
+from homeassistant.components.media_player import MediaPlayerEntityFeature, async_process_play_media_url
 from homeassistant.components.mqtt.models import ReceiveMessage
 from homeassistant.components.recorder import get_instance
 try:
@@ -311,6 +312,18 @@ from .speaker import (
 )
 from .assist import assist_command_topic
 from .panel_messages import messages_command_topic
+from .sound_targets import (
+  TEST_CHIME,
+  RequestLimiter,
+  SoundTargets,
+  chime_level,
+  chime_path,
+  parse_request as parse_sound_request,
+  play_media_data,
+  sound_status_topic,
+  speaker_level,
+)
+from .sound_view import async_register_sound_views
 from .numeric_history import fetch_numeric_history_values
 from .request_limits import (
   ENERGY_MAX_ACTIVE,
@@ -1860,6 +1873,11 @@ class Tab5Bridge:
     self._unsub_pair = None
     self._unsub_pairing_tick = None
     self._answering_flow_id: Optional[str] = None
+    # The speakers the panel's sounds play on (sound_targets.py): what its
+    # Audio page sent last; panels without one keep their own speaker.
+    self.sound_targets = SoundTargets()
+    self._sound_limiter = RequestLimiter()
+    self._unsub_sound = None
     self.command_status: Dict[str, Any] = {"state": "unknown", "kid": None}
     self._secure_log_at: Dict[str, float] = {}
     self._history_gate = RequestGate(monotonic)
@@ -2258,6 +2276,15 @@ class Tab5Bridge:
       self._async_handle_pair_message,
     )
     self._schedule_pairing_tick()
+    # The Audio page's speakers and the sounds they play (sound_targets.py);
+    # firmware without the page never sends here.
+    async_register_sound_views(self.hass)
+    self._unsub_sound = await mqtt.async_subscribe(
+      self.hass,
+      sound_status_topic(self.base_topic),
+      self._async_handle_sound_request,
+      qos=0,
+    )
     channel = self._command_channel
     if channel is not None:
       await self._async_setup_secure_commands()
@@ -2476,6 +2503,9 @@ class Tab5Bridge:
     if self._unsub_pair:
       self._unsub_pair()
       self._unsub_pair = None
+    if self._unsub_sound:
+      self._unsub_sound()
+      self._unsub_sound = None
     if self._unsub_pairing_tick:
       self._unsub_pairing_tick()
       self._unsub_pairing_tick = None
@@ -3592,6 +3622,70 @@ class Tab5Bridge:
     declares again whenever the password changes)."""
     declaration = self._panel_declaration
     return bool(declaration) and declaration.get("secured") is True
+
+  def panel_may_play_on(self, entity_id: str) -> bool:
+    """A media player of the panel's Audio page may play its sounds: any one
+    with a Web Admin password, else only one released to the panels (like
+    panel_may_watch)."""
+    if self._panel_secured():
+      return True
+    return any(entity_id in entities for entities in self._released.values())
+
+  async def _async_handle_sound_request(self, msg: ReceiveMessage) -> None:
+    """{base}/stat/sound (sound_targets.py): the speaker list, a chime for
+    them, or the Listen button's test."""
+    request = parse_sound_request(msg.payload)
+    if request is None:
+      _LOGGER.debug("HomeTiles sound request from %s ignored: invalid", self.base_topic)
+      return
+    if request["op"] == "speakers":
+      targets = request["targets"]
+      allowed = tuple(speaker for speaker in targets.speakers if self.panel_may_play_on(speaker.entity))
+      refused = [speaker.entity for speaker in targets.speakers if speaker not in allowed]
+      if refused:
+        # A control that does nothing must say why (user 2026-12-08).
+        _LOGGER.warning(
+          "HomeTiles speakers %s on %s not used: not released to the panels "
+          "(release them, or set a Web Admin password on the panel)",
+          ", ".join(refused), self.base_topic)
+      self.sound_targets = SoundTargets(targets.panel, allowed, True)
+      return
+    if not self._sound_limiter.allow(monotonic()):
+      _LOGGER.debug("HomeTiles sound request from %s dropped: too many", self.base_topic)
+      return
+    if request["op"] == "chime":
+      path = chime_path(request["chime"], request["repeats"])
+      for speaker in self.sound_targets.speakers:
+        await self.async_play_on_speaker(
+          speaker.entity, path, chime_level(speaker.volume, request["volume"]))
+      return
+    entity = request["entity"]
+    if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):
+      _LOGGER.warning("HomeTiles test sound on %s for %s refused: not released to the panels",
+                      entity, self.base_topic)
+      return
+    await self.async_play_on_speaker(entity, chime_path(TEST_CHIME, 1), speaker_level(request["volume"]))
+
+  async def async_play_on_speaker(self, entity_id: str, path_or_url: str, level: float) -> bool:
+    """One of the panel's sounds on a media player: as an announcement over
+    what plays, at `level`, where the player can; otherwise it just plays."""
+    state = self.hass.states.get(entity_id)
+    if state is None or state.state in ("unavailable", "unknown"):
+      _LOGGER.debug("HomeTiles sound for %s not played on %s: unavailable", self.base_topic, entity_id)
+      return False
+    try:
+      features = int(state.attributes.get("supported_features") or 0)
+    except (TypeError, ValueError):
+      features = 0
+    announce = bool(features & MediaPlayerEntityFeature.MEDIA_ANNOUNCE)
+    url = async_process_play_media_url(self.hass, path_or_url)
+    try:
+      await self.hass.services.async_call(
+        "media_player", "play_media", play_media_data(entity_id, url, level, announce), blocking=False)
+    except Exception as err:  # noqa: BLE001 - one speaker must not stop the others
+      _LOGGER.warning("HomeTiles sound for %s on %s failed: %s", self.base_topic, entity_id, err)
+      return False
+    return True
 
   def panel_may_watch(self, entity_id: str) -> bool:
     """A message rule of the panel may read this entity's state

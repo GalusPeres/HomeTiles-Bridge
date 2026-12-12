@@ -1,0 +1,240 @@
+"""The speakers a panel's sounds play on.
+
+The panel's Web Admin page "Audio" (firmware src/audio/audio_out.h) lists
+them: the panel's own speaker and up to four Home Assistant media players,
+each with its volume. Every sound goes there: Assist's spoken answers (the
+satellite reads the list, assist_satellite.py), the timer alarm and the
+message sound (the panel asks for a chime), the page's Listen button.
+
+MQTT contract (base = the panel base topic, firmware
+src/audio/audio_out_contract.h):
+
+  {base}/stat/sound   panel -> Bridge, QoS 0, not retained:
+      {"v":1,"op":"speakers","panel":true,
+       "speakers":[{"entity":"media_player.living_room","volume":40}]}
+          on every connect and after every change. "panel":false: Assist's
+          answers no longer play on the panel itself.
+      {"v":1,"op":"chime","chime":3,"repeats":2,"volume":75}
+          a built-in chime (chime_audio.py id) `repeats` times on every
+          media player of the list, at the speaker's volume times "volume"
+          percent. The panel plays its own part itself.
+      {"v":1,"op":"test","entity":"media_player.living_room","volume":40}
+          the Listen button: the test chime once on this media player.
+
+A panel that never sent its list (firmware before the Audio page) keeps the
+old way: answers on the panel, no media player.
+
+Pure: no Home Assistant imports. The caller checks that the panel may use a
+media player (the panel's Web Admin password, else a released one) and plays.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import wave
+from urllib.parse import quote
+from dataclasses import dataclass, field
+from typing import Any, Optional
+
+SOUND_LEAF = "sound"
+PROTOCOL_VERSION = 1
+MAX_SPEAKERS = 4
+MAX_REPEATS = 4
+MAX_PAYLOAD_BYTES = 1024
+# The Listen button's sound: marimba (firmware audio_out::kTestChime).
+TEST_CHIME = 3
+CHIME_COUNT = 5
+# Requests a panel may send in a window: a ringing timer asks about every
+# few seconds, Listen when tapped. More is dropped.
+LIMIT_COUNT = 8
+LIMIT_WINDOW_S = 10.0
+_ENTITY = re.compile(r"media_player\.[a-z0-9_]{1,80}\Z")
+
+
+def sound_status_topic(base: str) -> str:
+    return f"{base}/stat/{SOUND_LEAF}"
+
+
+def valid_entity(entity: Any) -> bool:
+    return isinstance(entity, str) and _ENTITY.match(entity) is not None
+
+
+@dataclass(frozen=True)
+class Speaker:
+    entity: str
+    volume: int  # percent
+
+
+@dataclass
+class SoundTargets:
+    """What the panel's last "speakers" request said."""
+
+    panel: bool = True
+    speakers: tuple[Speaker, ...] = ()
+    # The panel sent a list (firmware with the Audio page).
+    announced: bool = False
+
+    def volume_of(self, entity: str) -> Optional[int]:
+        for speaker in self.speakers:
+            if speaker.entity == entity:
+                return speaker.volume
+        return None
+
+
+def _percent(value: Any) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= 100:
+        return None
+    return value
+
+
+def parse_request(payload: Any) -> Optional[dict[str, Any]]:
+    """A valid request as a dict, else None."""
+    if isinstance(payload, (bytes, bytearray)):
+        if len(payload) > MAX_PAYLOAD_BYTES:
+            return None
+        try:
+            payload = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if isinstance(payload, str):
+        if len(payload) > MAX_PAYLOAD_BYTES:
+            return None
+        try:
+            payload = json.loads(payload)
+        except ValueError:
+            return None
+    if not isinstance(payload, dict) or payload.get("v") != PROTOCOL_VERSION:
+        return None
+    op = payload.get("op")
+    if op == "speakers":
+        panel = payload.get("panel")
+        speakers = payload.get("speakers")
+        if type(panel) is not bool or not isinstance(speakers, list) or len(speakers) > MAX_SPEAKERS:
+            return None
+        parsed: list[Speaker] = []
+        for item in speakers:
+            if not isinstance(item, dict):
+                return None
+            entity = item.get("entity")
+            volume = _percent(item.get("volume"))
+            if not valid_entity(entity) or volume is None or any(s.entity == entity for s in parsed):
+                return None
+            parsed.append(Speaker(entity, volume))
+        return {"op": op, "targets": SoundTargets(panel, tuple(parsed), True)}
+    if op == "chime":
+        chime = payload.get("chime")
+        repeats = payload.get("repeats")
+        volume = _percent(payload.get("volume"))
+        if (type(chime) is not int or not 0 <= chime < CHIME_COUNT or type(repeats) is not int
+                or not 1 <= repeats <= MAX_REPEATS or volume is None):
+            return None
+        return {"op": op, "chime": chime, "repeats": repeats, "volume": volume}
+    if op == "test":
+        entity = payload.get("entity")
+        volume = _percent(payload.get("volume"))
+        if not valid_entity(entity) or volume is None:
+            return None
+        return {"op": op, "entity": entity, "volume": volume}
+    return None
+
+
+def chime_level(speaker_volume: int, sound_volume: int) -> float:
+    """A chime's level on a media player, 0..1: the speaker's volume times
+    the sound's own (the message or timer volume)."""
+    return round(max(0, min(100, speaker_volume)) * max(0, min(100, sound_volume)) / 10000.0, 3)
+
+
+def speaker_level(speaker_volume: int) -> float:
+    """An answer's or the test's level on a media player, 0..1."""
+    return round(max(0, min(100, speaker_volume)) / 100.0, 3)
+
+
+def play_media_data(entity: str, url: str, level: float, announce: bool) -> dict[str, Any]:
+    """media_player.play_media service data for one sound. "announce" plays
+    it over what is playing and resumes that afterwards where the player can;
+    "extra.volume" is the level of that one announcement (Sonos)."""
+    data: dict[str, Any] = {
+        "entity_id": entity,
+        "media_content_id": url,
+        "media_content_type": "music",
+    }
+    if announce:
+        data["announce"] = True
+        data["extra"] = {"volume": level}
+    return data
+
+
+@dataclass
+class RequestLimiter:
+    """At most LIMIT_COUNT requests per LIMIT_WINDOW_S seconds."""
+
+    count: int = LIMIT_COUNT
+    window_s: float = LIMIT_WINDOW_S
+    _times: list[float] = field(default_factory=list)
+
+    def allow(self, now: float) -> bool:
+        self._times = [t for t in self._times if now - t < self.window_s]
+        if len(self._times) >= self.count:
+            return False
+        self._times.append(now)
+        return True
+
+
+def chime_name(chime: int, repeats: int) -> str:
+    """The file name the Bridge serves a chime under."""
+    return f"chime-{chime}-{repeats}.wav"
+
+
+# Where the Bridge serves the files (sound_view.py).
+API_ROOT = "/api/tab5_lvgl"
+
+
+def chime_path(chime: int, repeats: int) -> str:
+    return f"{API_ROOT}/chime/{chime_name(chime, repeats)}"
+
+
+def own_sound_path(name: str) -> str:
+    """One of the user's own timer sounds (voice_timers.py)."""
+    return f"{API_ROOT}/sound/{quote(name)}"
+
+
+_CHIME_NAME = re.compile(r"chime-([0-9])-([0-9])\.wav\Z")
+
+
+def parse_chime_name(name: str) -> Optional[tuple[int, int]]:
+    match = _CHIME_NAME.match(name or "")
+    if not match:
+        return None
+    chime, repeats = int(match.group(1)), int(match.group(2))
+    if not 0 <= chime < CHIME_COUNT or not 1 <= repeats <= MAX_REPEATS:
+        return None
+    return chime, repeats
+
+
+# Without a length: a spoken answer of this many seconds.
+DEFAULT_ANSWER_SECONDS = 6.0
+MAX_ANSWER_SECONDS = 120.0
+
+
+def audio_seconds(extension: str, data: bytes) -> float:
+    """How long a spoken answer plays (blocking): from a WAV header, else
+    mutagen (Home Assistant's TTS requirement), else a 128 kbit/s guess."""
+    seconds = 0.0
+    if (extension or "").lower().lstrip(".") == "wav":
+        try:
+            with wave.open(io.BytesIO(data), "rb") as wav:
+                seconds = wav.getnframes() / float(wav.getframerate() or 1)
+        except (wave.Error, EOFError):
+            seconds = 0.0
+    if seconds <= 0.0:
+        try:
+            import mutagen  # noqa: PLC0415 - present where Home Assistant runs
+            info = getattr(mutagen.File(io.BytesIO(data)), "info", None)
+            seconds = float(getattr(info, "length", 0.0) or 0.0)
+        except Exception:  # noqa: BLE001 - any unreadable file falls back
+            seconds = 0.0
+    if seconds <= 0.0:
+        seconds = len(data or b"") / 16000.0 if data else DEFAULT_ANSWER_SECONDS
+    return max(0.5, min(MAX_ANSWER_SECONDS, seconds))

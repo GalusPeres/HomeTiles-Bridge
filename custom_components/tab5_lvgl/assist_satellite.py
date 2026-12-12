@@ -74,6 +74,14 @@ from .device_helpers import entry_base_topic, entry_device_id, entry_device_info
 from .local_camera import RateLimitedWarnings, parse_connected
 from . import speaker
 from . import voice_timers
+from .sound_targets import (
+    DEFAULT_ANSWER_SECONDS,
+    SoundTargets,
+    audio_seconds,
+    chime_level,
+    own_sound_path,
+    speaker_level,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -81,6 +89,10 @@ _WARNING_INTERVAL_S = 300.0
 # The satellite returns to idle when the speaker never reports the answer
 # finished (lost status, panel restart).
 TTS_FINISH_TIMEOUT_S = 120.0
+# An answer only on media players ends this long after its own length: the
+# players need a moment to fetch and start it.
+ANSWER_START_S = 1.5
+ANSWER_AUDIO_TIMEOUT_S = 20.0
 # Timers and their sound go to a panel this long after it connected.
 TIMER_CONNECT_DELAY_S = 3.0
 # Home Assistant converts the answer for the panel's decoder (mp3 or wav).
@@ -531,11 +543,21 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
             preannounce=False)
 
     async def _async_play_timer_sound(self) -> None:
-        """The user's own sound file, decoded by the Bridge for the panel."""
+        """The user's own sound file, decoded by the Bridge for the panel and
+        fetched by the media players of the panel's Audio page."""
         option = self.timer_sound_option()
         if voice_timers.panel_sound(option) != voice_timers.SOUND_BRIDGE:
             return
         bridge = self._bridge()
+        targets = self._sound_targets()
+        if targets.speakers and bridge is not None:
+            path = self.hass.config.path(*voice_timers.SOUNDS_DIR, option)
+            if await self.hass.async_add_executor_job(voice_timers.sound_file_usable, path):
+                for target in targets.speakers:
+                    await bridge.async_play_on_speaker(
+                        target.entity, own_sound_path(option), chime_level(target.volume, self.timer_volume()))
+        if not targets.panel:
+            return
         create_stream = getattr(bridge, "async_create_audio_stream", None)
         if not self._speaker_streams or create_stream is None:
             if self._warnings.allow("timer_sound_stream", monotonic()):
@@ -562,6 +584,12 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
         data = getattr(self.hass, "data", None)
         domain = data.get(DOMAIN, {}) if isinstance(data, dict) else {}
         return domain.get("entries", {}).get(self._entry_id)
+
+    def _sound_targets(self) -> SoundTargets:
+        """The speakers of the panel's Audio page (sound_targets.py); a panel
+        that sent none plays on its own speaker."""
+        targets = getattr(self._bridge(), "sound_targets", None)
+        return targets if isinstance(targets, SoundTargets) else SoundTargets()
 
     async def _async_send_assist(self, payload: str) -> bool:
         # Commands, never retained state; sealed when the panel is paired.
@@ -676,6 +704,23 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
         # Relative /api/tts_proxy URLs become absolute and signed, so the
         # panel can fetch them without a token of its own.
         url = async_process_play_media_url(self.hass, path)
+        # The media players of the panel's Audio page say it too.
+        targets = self._sound_targets()
+        bridge = self._bridge()
+        if bridge is not None:
+            for target in targets.speakers:
+                self.hass.async_create_task(
+                    bridge.async_play_on_speaker(target.entity, url, speaker_level(target.volume)))
+        if not targets.panel:
+            # Only the media players: the answer ends after its own length.
+            # Without any speaker nothing plays and RUN_END finishes it.
+            if targets.speakers and bridge is not None:
+                request_id = speaker.new_request_id()
+                self._tts_request_id = request_id
+                self._arm_tts_timer(request_id)
+                self.hass.async_create_task(
+                    self._async_finish_after_answer(request_id, tts_output.get("media_id")))
+            return
         error = speaker.playable_url_error(url, https_allowed=True)
         if error is not None:
             if self._warnings.allow(f"tts_{error}", monotonic()):
@@ -706,7 +751,7 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
         if not sent and self._tts_request_id == request_id:
             self._finish_tts()
 
-    def _arm_tts_timer(self, request_id: str) -> None:
+    def _arm_tts_timer(self, request_id: str, delay_s: float = TTS_FINISH_TIMEOUT_S) -> None:
         self._cancel_tts_timer()
 
         def timed_out() -> None:
@@ -714,7 +759,23 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
             if self._tts_request_id == request_id:
                 self._finish_tts()
 
-        self._tts_timer = asyncio.get_running_loop().call_later(TTS_FINISH_TIMEOUT_S, timed_out)
+        self._tts_timer = asyncio.get_running_loop().call_later(delay_s, timed_out)
+
+    async def _async_finish_after_answer(self, request_id: str, media_id: str | None) -> None:
+        """An answer only on media players: finished once its own length
+        (sound_targets.audio_seconds) and the players' start have passed."""
+        seconds = DEFAULT_ANSWER_SECONDS
+        if media_id:
+            try:
+                from homeassistant.components import tts  # noqa: PLC0415 - loaded with Assist
+
+                extension, audio = await asyncio.wait_for(
+                    tts.async_get_media_source_audio(self.hass, media_id), ANSWER_AUDIO_TIMEOUT_S)
+                seconds = await self.hass.async_add_executor_job(audio_seconds, extension, audio)
+            except Exception as err:  # noqa: BLE001 - the guess still ends it
+                _LOGGER.debug("HomeTiles Assist answer length for %s unknown: %s", self._base, err)
+        if self._tts_request_id == request_id:
+            self._arm_tts_timer(request_id, seconds + ANSWER_START_S)
 
     def _cancel_tts_timer(self) -> None:
         if self._tts_timer is not None:

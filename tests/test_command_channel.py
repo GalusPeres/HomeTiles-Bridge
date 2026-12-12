@@ -394,7 +394,7 @@ def bridge_class(scope):
         "_async_send_start_rekey", "_drop_pairing", "_notify_pairing",
         "_async_handle_pair_message", "pairing_number", "async_answer_pairing", "_async_pairing_tick",
         "_schedule_pairing_tick", "_async_apply_pairing_events", "_show_pairing_card", "_close_pairing_card",
-        "_store_pairing",
+        "_store_pairing", "_async_handle_sound_request",
     }
     functions = [node for node in bridge.body if getattr(node, "name", None) in names]
     opened = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "_OpenedCommand")
@@ -454,6 +454,9 @@ class BridgeWiringTest(unittest.IsolatedAsyncioTestCase):
             "callback": lambda function: function,
             "_unique_entities": lambda items: list(dict.fromkeys(item for item in items if item)),
             "er": types.SimpleNamespace(EVENT_ENTITY_REGISTRY_UPDATED="entity_registry_updated"),
+            # The Audio page's speakers (sound_targets.py): only subscribed here.
+            "async_register_sound_views": lambda hass: None,
+            "sound_status_topic": lambda base: f"{base}/stat/sound",
         }
         self.Bridge = bridge_class(scope)
         self.handled = []

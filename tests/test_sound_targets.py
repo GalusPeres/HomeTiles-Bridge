@@ -1,0 +1,217 @@
+"""The speakers a panel's sounds play on (the panel's Web Admin page "Audio",
+user 2026-12-12): its own speaker and Home Assistant media players. The
+panel sends its list and asks for chimes on {base}/stat/sound; Assist's
+answers, the timer alarm and the message sound then play on the media
+players too, as announcements at each speaker's volume.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import re
+import sys
+import unittest
+import wave
+
+from test_view_navigation import ROOT
+
+
+def load_module(name):
+    # Registered first: the dataclasses look their module up.
+    spec = importlib.util.spec_from_file_location(f"hometiles_test_{name}", ROOT / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+TARGETS = load_module("sound_targets")
+CHIMES = load_module("chime_audio")
+FIRMWARE = ROOT.parents[2] / "HomeTiles"
+
+
+class SoundRequestTest(unittest.TestCase):
+    def test_the_firmware_requests_parse(self):
+        # The exact requests of the firmware's audio_out contract test.
+        speakers = TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"media_player.living_room","volume":40},'
+            '{"entity":"media_player.kitchen","volume":100}]}')
+        self.assertEqual(speakers["op"], "speakers")
+        targets = speakers["targets"]
+        self.assertTrue(targets.panel and targets.announced)
+        self.assertEqual([(s.entity, s.volume) for s in targets.speakers],
+                         [("media_player.living_room", 40), ("media_player.kitchen", 100)])
+        self.assertEqual(targets.volume_of("media_player.kitchen"), 100)
+        self.assertIsNone(targets.volume_of("media_player.bath"))
+        silent = TARGETS.parse_request(b'{"v":1,"op":"speakers","panel":false,"speakers":[]}')
+        self.assertFalse(silent["targets"].panel)
+        self.assertEqual(TARGETS.parse_request('{"v":1,"op":"chime","chime":3,"repeats":2,"volume":75}'),
+                         {"op": "chime", "chime": 3, "repeats": 2, "volume": 75})
+        self.assertEqual(TARGETS.parse_request(
+            '{"v":1,"op":"test","entity":"media_player.living_room","volume":40}'),
+            {"op": "test", "entity": "media_player.living_room", "volume": 40})
+
+    def test_invalid_requests_are_dropped(self):
+        for payload in (
+                "", "not json", "[]", '{"v":2,"op":"chime","chime":0,"repeats":1,"volume":5}',
+                '{"v":1,"op":"speakers","panel":"yes","speakers":[]}',
+                '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"light.kitchen","volume":4}]}',
+                '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"media_player.a","volume":101}]}',
+                '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"media_player.a","volume":true}]}',
+                '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"media_player.a","volume":4},'
+                '{"entity":"media_player.a","volume":5}]}',
+                '{"v":1,"op":"speakers","panel":true,"speakers":[' + ",".join(
+                    f'{{"entity":"media_player.s{i}","volume":5}}' for i in range(5)) + "]}",
+                '{"v":1,"op":"chime","chime":5,"repeats":1,"volume":5}',
+                '{"v":1,"op":"chime","chime":1,"repeats":0,"volume":5}',
+                '{"v":1,"op":"chime","chime":1,"repeats":5,"volume":5}',
+                '{"v":1,"op":"test","entity":"media_player.Living","volume":5}',
+                '{"v":1,"op":"test","entity":"media_player.x","volume":-1}',
+                '{"v":1,"op":"play","url":"http://x"}',
+                b"\xff\xfe",
+                "{" + " " * 2000 + "}"):
+            self.assertIsNone(TARGETS.parse_request(payload), payload[:60])
+
+    def test_a_panel_without_a_list_keeps_its_own_speaker(self):
+        targets = TARGETS.SoundTargets()
+        self.assertTrue(targets.panel)
+        self.assertEqual(targets.speakers, ())
+        self.assertFalse(targets.announced)
+
+    def test_levels_and_service_data(self):
+        self.assertEqual(TARGETS.chime_level(40, 75), 0.3)
+        self.assertEqual(TARGETS.chime_level(150, 50), 0.5)
+        self.assertEqual(TARGETS.speaker_level(40), 0.4)
+        self.assertEqual(TARGETS.play_media_data("media_player.x", "http://h/a.wav", 0.3, True), {
+            "entity_id": "media_player.x", "media_content_id": "http://h/a.wav", "media_content_type": "music",
+            "announce": True, "extra": {"volume": 0.3}})
+        self.assertNotIn("announce", TARGETS.play_media_data("media_player.x", "http://h/a.wav", 0.3, False))
+
+    def test_the_limiter_drops_a_flood(self):
+        limiter = TARGETS.RequestLimiter()
+        allowed = [limiter.allow(100.0 + i * 0.1) for i in range(12)]
+        self.assertEqual(allowed.count(True), TARGETS.LIMIT_COUNT)
+        self.assertTrue(limiter.allow(100.0 + TARGETS.LIMIT_WINDOW_S + 1))
+
+    def test_chime_file_names(self):
+        self.assertEqual(TARGETS.chime_name(3, 2), "chime-3-2.wav")
+        self.assertEqual(TARGETS.parse_chime_name("chime-3-2.wav"), (3, 2))
+        for name in ("chime-5-1.wav", "chime-1-0.wav", "chime-1-5.wav", "../chime-1-1.wav", "chime-1-1.mp3", ""):
+            self.assertIsNone(TARGETS.parse_chime_name(name), name)
+
+    def test_answer_length(self):
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(16000)
+            wav.writeframes(b"\x00\x00" * 16000 * 3)
+        self.assertAlmostEqual(TARGETS.audio_seconds("wav", buffer.getvalue()), 3.0, places=2)
+        # Unreadable: a guess from the size, within bounds.
+        self.assertGreaterEqual(TARGETS.audio_seconds("mp3", b"\x00" * 10), 0.5)
+        self.assertLessEqual(TARGETS.audio_seconds("mp3", b"\x00" * 10_000_000), TARGETS.MAX_ANSWER_SECONDS)
+
+
+class ChimeAudioTest(unittest.TestCase):
+    def test_tables_match_the_firmware(self):
+        header = FIRMWARE / "src" / "audio" / "timer_chime.h"
+        if not header.exists():
+            self.skipTest("firmware repository not beside the Bridge")
+        text = header.read_text(encoding="utf-8")
+        ids = re.findall(r'\{"([a-z_]+)",\s*\n?\s*&k', text)
+        self.assertEqual(ids, [chime[0] for chime in CHIMES.CHIMES])
+        for name, constant in (("_PURE", "kPure"), ("_BEEP", "kBeep"), ("_SOFT_BELL", "kSoftBell"),
+                               ("_MARIMBA", "kMarimba"), ("_BELL", "kBell")):
+            line = re.search(rf"constexpr Tone {constant} = (.*);", text).group(1)
+            numbers = [float(x) for x in re.findall(r"[0-9.]+", line)]
+            partials, decay = getattr(CHIMES, name)
+            expected = [v for partial in partials for v in partial]
+            self.assertEqual(numbers[:len(expected)], expected, name)
+            self.assertEqual(numbers[-1], decay, name)
+        for (name, _, notes, level), spec in zip(CHIMES.CHIMES, re.findall(
+                r'\{"[a-z_]+",\s*&k\w+,\s*(\{.*?\}),\s*(\d+),\s*([0-9.]+)f\}', text, re.S)):
+            table = [tuple(float(x) for x in note) for note in re.findall(
+                r"\{([0-9.]+)f, (\d+), (\d+), ([0-9.]+)f\}", spec[0])]
+            self.assertEqual(table, [tuple(float(x) for x in note) for note in notes], name)
+            self.assertEqual(int(spec[1]), len(notes), name)
+            self.assertEqual(float(spec[2]), level, name)
+        self.assertIn("kSampleRate = 22050", text)
+        self.assertIn("kRepeatGapMs = 250", text)
+        self.assertIn("kAttackMs = 6.0f", text)
+        self.assertIn("kReleaseMs = 25.0f", text)
+
+    def test_every_chime_renders_like_the_panel(self):
+        for chime in range(CHIMES.CHIME_COUNT):
+            samples = CHIMES.render(chime, 1)
+            self.assertEqual(len(samples), CHIMES._frames(CHIMES.length_ms(chime), CHIMES.SAMPLE_RATE))
+            peak = max(abs(s) for s in samples)
+            # Every chime peaks near half of full scale (-6 dBFS), none clips.
+            self.assertGreater(peak, 0.35 * 32767, chime)
+            self.assertLess(peak, 0.65 * 32767, chime)
+            twice = CHIMES.render(chime, 2)
+            gap = CHIMES._frames(CHIMES.REPEAT_GAP_MS, CHIMES.SAMPLE_RATE)
+            self.assertEqual(len(twice), 2 * len(samples) + gap)
+            self.assertEqual(twice[:len(samples)], samples)
+            self.assertEqual(twice[len(samples) + gap:], samples)
+
+    def test_wav_files(self):
+        data = CHIMES.chime_wav(3, 2)
+        with wave.open(io.BytesIO(data), "rb") as wav:
+            self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()), (1, 2, 22050))
+            self.assertAlmostEqual(wav.getnframes() / 22050, CHIMES.wav_seconds(3, 2), places=2)
+        with self.assertRaises(ValueError):
+            CHIMES.render(5)
+
+
+class SoundWiringTest(unittest.TestCase):
+    def read(self, name):
+        return (ROOT / name).read_text(encoding="utf-8")
+
+    def test_the_bridge_listens_and_checks_access(self):
+        source = self.read("__init__.py")
+        self.assertRegex(source, r"sound_status_topic\(self\.base_topic\),\n\s+self\._async_handle_sound_request,")
+        self.assertIn("async_register_sound_views(self.hass)", source)
+        self.assertIn("if self._unsub_sound:\n      self._unsub_sound()", source)
+        handler = source[source.index("async def _async_handle_sound_request"):
+                         source.index("async def async_play_on_speaker")]
+        # Only media players the panel may use: with a password every one,
+        # else the released ones; a refused one is named in a warning.
+        self.assertIn("if self.panel_may_play_on(speaker.entity)", handler)
+        self.assertIn("_LOGGER.warning(", handler)
+        self.assertIn("self._sound_limiter.allow(monotonic())", handler)
+        self.assertIn("chime_level(speaker.volume, request[\"volume\"])", handler)
+        self.assertIn("if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):",
+                      handler)
+        play = source[source.index("async def async_play_on_speaker"):source.index("def panel_may_watch")]
+        self.assertIn("MediaPlayerEntityFeature.MEDIA_ANNOUNCE", play)
+        self.assertIn("async_process_play_media_url(self.hass, path_or_url)", play)
+        self.assertIn('"media_player", "play_media"', play)
+        may = source[source.index("def panel_may_play_on"):source.index("async def _async_handle_sound_request")]
+        self.assertIn("if self._panel_secured():", may)
+        self.assertIn("self._released.values()", may)
+
+    def test_answers_and_timer_sounds_reach_the_speakers(self):
+        source = self.read("assist_satellite.py")
+        answer = source[source.index("def _play_answer"):source.index("async def _async_send_answer")]
+        self.assertIn("bridge.async_play_on_speaker(target.entity, url, speaker_level(target.volume))", answer)
+        # Without "This panel" the answer stays off the panel.
+        self.assertLess(answer.index("if not targets.panel:"), answer.index("speaker.playable_url_error"))
+        self.assertIn('self._async_finish_after_answer(request_id, tts_output.get("media_id"))', answer)
+        finish = source[source.index("async def _async_finish_after_answer"):]
+        self.assertIn("tts.async_get_media_source_audio(self.hass, media_id)", finish)
+        self.assertIn("self._arm_tts_timer(request_id, seconds + ANSWER_START_S)", finish)
+        sound = source[source.index("async def _async_play_timer_sound"):source.index("# Commands ---")]
+        self.assertIn("own_sound_path(option), chime_level(target.volume, self.timer_volume())", sound)
+        self.assertLess(sound.index("if not targets.panel:"), sound.index("create_stream ="))
+
+    def test_the_files_need_authentication(self):
+        source = self.read("sound_view.py")
+        self.assertEqual(source.count("requires_auth = True"), 2)
+        self.assertIn("parse_chime_name(name)", source)
+        self.assertIn("voice_timers.valid_sound_file_name(name)", source)
+        self.assertIn("voice_timers.sound_file_usable, path", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
