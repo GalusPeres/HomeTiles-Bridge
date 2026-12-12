@@ -14,7 +14,7 @@ def normalise_capabilities(value: Any) -> dict[str, bool]:
     result = {}
     for key in ("audio_input", "audio_output", "battery_soc", "display_rotation", "display_theme",
                 "legacy_external_temperature", "local_camera", "local_camera_stream", "messages",
-                "screensaver_control", "view_navigation"):
+                "screensaver_control", "timers", "view_navigation"):
         if key in value:
             if type(value[key]) is not bool:
                 raise ValueError("invalid_capabilities")
@@ -36,7 +36,7 @@ def supports(data: Mapping[str, Any], capability: str) -> bool:
         return explicit[capability] is True
     if capability in ("view_navigation", "local_camera", "local_camera_stream", "audio_output",
                       "audio_input", "display_theme", "display_rotation", "messages",
-                      "screensaver_control"):
+                      "screensaver_control", "timers"):
         # Never inferred: only firmware that announces it can answer requests.
         return False
     # No fixed external channel exists once firmware announces local I/O,

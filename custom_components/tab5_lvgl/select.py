@@ -76,6 +76,9 @@ async def async_setup_entry(
         entities.append(HomeTilesWakeWordSelect(entry, base_topic))
         entities.append(HomeTilesTimerSoundSelect(hass, entry))
         entities.extend(_assist_selects(hass, entry))
+    elif supports(capabilities, "timers"):
+        # A panel without a microphone keeps timers too (timer_host.py).
+        entities.append(HomeTilesTimerSoundSelect(hass, entry))
     if supports(capabilities, "display_theme"):
         entities.append(HomeTilesThemeSelect(entry, base_topic))
     if supports(capabilities, "display_rotation"):

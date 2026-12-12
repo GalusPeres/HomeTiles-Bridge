@@ -98,7 +98,7 @@ from .camera_sources import (
   source_unique_id,
 )
 from homeassistant.helpers import translation
-from .device_helpers import is_bridge_entry, panel_entries
+from .device_helpers import entry_device_info, is_bridge_entry, panel_entries
 from .rain_radar import RainRadar, custom_source, is_rain_radar_unique_id
 from .picture_store import FOLDER as PICTURE_FOLDER, OLD_FOLDER as OLD_PICTURE_FOLDER, move_old_folder
 from .webcam_source import Answer as WebcamAnswer, SiteRefused, WebcamSource, http_time, url_allowed
@@ -324,6 +324,7 @@ from .sound_targets import (
   speaker_level,
 )
 from .sound_view import async_register_sound_views
+from .timer_host import PanelTimerHost
 from .numeric_history import fetch_numeric_history_values
 from .request_limits import (
   ENERGY_MAX_ACTIVE,
@@ -1277,6 +1278,9 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
   platforms = list(PLATFORMS)
   if supports(merged_capabilities_data(entry), "audio_input"):
     platforms.extend(ASSIST_PLATFORMS)
+  elif supports(merged_capabilities_data(entry), "timers"):
+    # A panel without a microphone keeps timers too: its Timer volume.
+    platforms.append("number")
   if supports(merged_capabilities_data(entry), "messages"):
     platforms.extend(MESSAGE_PLATFORMS)
   return platforms
@@ -1878,6 +1882,8 @@ class Tab5Bridge:
     self.sound_targets = SoundTargets()
     self._sound_limiter = RequestLimiter()
     self._unsub_sound = None
+    # Timers of a panel without the Assist satellite (timer_host.py).
+    self._timer_host: Optional[PanelTimerHost] = None
     self.command_status: Dict[str, Any] = {"state": "unknown", "kid": None}
     self._secure_log_at: Dict[str, float] = {}
     self._history_gate = RequestGate(monotonic)
@@ -2285,6 +2291,14 @@ class Tab5Bridge:
       self._async_handle_sound_request,
       qos=0,
     )
+    # Home Assistant's timers on a panel without a microphone (the ESP32-S3
+    # boards, user 2026-12-12): the satellite passes them on elsewhere.
+    capabilities = merged_capabilities_data(self.entry)
+    if supports(capabilities, "timers") and not supports(capabilities, "audio_input"):
+      device = dr.async_get(self.hass).async_get_or_create(
+        config_entry_id=self.entry.entry_id, **entry_device_info(self.entry))
+      self._timer_host = PanelTimerHost(self.hass, self.entry, self.base_topic, device.id)
+      await self._timer_host.async_start()
     channel = self._command_channel
     if channel is not None:
       await self._async_setup_secure_commands()
@@ -2506,6 +2520,9 @@ class Tab5Bridge:
     if self._unsub_sound:
       self._unsub_sound()
       self._unsub_sound = None
+    if self._timer_host is not None:
+      await self._timer_host.async_stop()
+      self._timer_host = None
     if self._unsub_pairing_tick:
       self._unsub_pairing_tick()
       self._unsub_pairing_tick = None

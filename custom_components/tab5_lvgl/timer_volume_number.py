@@ -13,7 +13,6 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE
 from homeassistant.helpers.entity import EntityCategory
 
-from .assist import ASSIST_SATELLITES_KEY
 from .const import DOMAIN
 from .device_helpers import entry_device_id, entry_device_info
 from . import voice_timers
@@ -44,11 +43,13 @@ class HomeTilesTimerVolumeNumber(RestoreNumber):
             voice_timers.TIMER_VOLUMES_KEY, {})[self._entry_id] = int(self._attr_native_value)
 
     async def _async_send(self) -> None:
-        satellite = (self.hass.data.get(DOMAIN, {})
-                     .get(ASSIST_SATELLITES_KEY, {}).get(self._entry_id))
-        if satellite is not None:
+        # The satellite, or a panel's timer host without one (timer_host.py).
+        from .timer_host import timer_target  # noqa: PLC0415 - Home Assistant parts
+
+        target = timer_target(self.hass, self._entry_id)
+        if target is not None:
             # A panel that is offline gets it on its next connect.
-            await satellite.async_send_timer_sound()
+            await target.async_send_timer_sound()
 
     async def async_set_native_value(self, value: float) -> None:
         self._attr_native_value = voice_timers.clamp_volume(value)

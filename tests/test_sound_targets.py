@@ -206,9 +206,38 @@ class SoundWiringTest(unittest.TestCase):
         finish = source[source.index("async def _async_finish_after_answer"):]
         self.assertIn("tts.async_get_media_source_audio(self.hass, media_id)", finish)
         self.assertIn("self._arm_tts_timer(request_id, seconds + ANSWER_START_S)", finish)
-        sound = source[source.index("async def _async_play_timer_sound"):source.index("# Commands ---")]
+        timers = self.read("timer_host.py")
+        sound = timers[timers.index("async def _async_play_timer_sound"):timers.index("def _bridge(self)")]
         self.assertIn("own_sound_path(option), chime_level(target.volume, self.timer_volume())", sound)
         self.assertLess(sound.index("if not targets.panel:"), sound.index("create_stream ="))
+
+    def test_a_panel_without_a_microphone_keeps_timers(self):
+        # The ESP32-S3 boards (user 2026-12-12): no satellite, yet timers,
+        # the Timer sound and the Timer volume, through a timer host.
+        caps = load_module("capabilities")
+        data = {"capabilities": caps.normalise_capabilities({"timers": True})}
+        self.assertTrue(caps.supports(data, "timers"))
+        self.assertFalse(caps.supports({"capabilities": {}}, "timers"), "never inferred")
+        source = self.read("__init__.py")
+        self.assertIn('if supports(capabilities, "timers") and not supports(capabilities, "audio_input"):', source)
+        self.assertIn("self._timer_host = PanelTimerHost(self.hass, self.entry, self.base_topic, device.id)", source)
+        self.assertIn("await self._timer_host.async_stop()", source)
+        platforms = source[source.index("def entry_platforms"):source.index("def _remove_stale_local_io_entities")]
+        self.assertIn('elif supports(merged_capabilities_data(entry), "timers"):\n    # A panel without a microphone keeps '
+                      'timers too: its Timer volume.\n    platforms.append("number")', platforms)
+        self.assertIn('elif supports(capabilities, "timers"):', self.read("select.py"))
+        self.assertIn('if supports(capabilities, "audio_input") or supports(capabilities, "timers"):',
+                      self.read("number.py"))
+        for name in ("timer_sound_select.py", "timer_volume_number.py"):
+            self.assertIn("target = timer_target(self.hass, self._entry_id)", self.read(name), name)
+        host = self.read("timer_host.py")
+        self.assertIn("class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):",
+                      self.read("assist_satellite.py"))
+        self.assertIn("class PanelTimerHost(PanelTimersMixin):", host)
+        start = host[host.index("async def async_start"):host.index("async def async_stop")]
+        self.assertIn('state_topic(self._base, "connected"), handle_connected', start)
+        self.assertIn("voice_timers.assist_timer_topic(self._base), handle_timer_request", start)
+        self.assertIn("self._register_timer_handler()", start)
 
     def test_the_files_need_authentication(self):
         source = self.read("sound_view.py")

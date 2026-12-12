@@ -54,7 +54,6 @@ from .assist import (
     assist_status_topic,
     assist_vad_select_unique_id,
     assist_wake_topic,
-    async_publish_assist_command,
     build_start_command,
     build_stop_command,
     build_mic_command,
@@ -74,12 +73,10 @@ from .device_helpers import entry_base_topic, entry_device_id, entry_device_info
 from .local_camera import RateLimitedWarnings, parse_connected
 from . import speaker
 from . import voice_timers
+from .timer_host import PanelTimersMixin
 from .sound_targets import (
     DEFAULT_ANSWER_SECONDS,
-    SoundTargets,
     audio_seconds,
-    chime_level,
-    own_sound_path,
     speaker_level,
 )
 
@@ -121,7 +118,7 @@ def assist_satellite_for_entry(hass: HomeAssistant, entry_id: str):
     return domain.get(ASSIST_SATELLITES_KEY, {}).get(entry_id)
 
 
-class HomeTilesAssistSatellite(AssistSatelliteEntity):
+class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
     """Streams the panel microphone into an Assist pipeline on demand."""
 
     _attr_has_entity_name = True
@@ -409,124 +406,14 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
             raise HomeAssistantError(translation_domain=DOMAIN,
                                      translation_key="assist_not_connected")
 
-    # Timers --------------------------------------------------------------
+    # Timers (timer_host.py) ----------------------------------------------
 
-    def _timer_manager(self):
-        """Home Assistant's timer manager; None without the intent integration."""
-        try:
-            from homeassistant.components.intent import TIMER_DATA
-        except ImportError:
-            return None
-        data = getattr(self.hass, "data", None)
-        return data.get(TIMER_DATA) if isinstance(data, dict) else None
+    def _timer_connect_delay_s(self) -> float:
+        return TIMER_CONNECT_DELAY_S
 
-    @callback
-    def _register_timer_handler(self) -> None:
+    def _timer_device(self) -> str | None:
         registry_entry = getattr(self, "registry_entry", None)
-        device_id = getattr(registry_entry, "device_id", None)
-        if not device_id or self._timer_manager() is None:
-            _LOGGER.debug("HomeTiles timers for %s not registered: no intent integration or device",
-                          self._base)
-            return
-        from homeassistant.components.intent import async_register_timer_handler
-
-        self._timer_device_id = device_id
-        self._timer_unregister = async_register_timer_handler(
-            self.hass, device_id, self.handle_timer_event)
-        # Timers this panel started before a reload or Bridge update.
-        self._timers.seed(getattr(self._timer_manager(), "timers", None), device_id)
-
-    @callback
-    def handle_timer_event(self, event_type, timer) -> None:
-        """Home Assistant's timer events for this panel (the intent integration)."""
-        send = self._timers.handle_event(event_type, timer)
-        if send == "list":
-            self.hass.async_create_task(self._async_send_timers())
-        elif send == "done":
-            self.hass.async_create_task(self._async_send_timer_command(
-                voice_timers.build_done_command(timer)))
-
-    def timer_sound_option(self) -> str:
-        sounds = self.hass.data.get(DOMAIN, {}).get(voice_timers.TIMER_SOUNDS_KEY, {})
-        return sounds.get(self._entry_id) or voice_timers.DEFAULT_SOUND
-
-    def timer_volume(self) -> int:
-        volumes = self.hass.data.get(DOMAIN, {}).get(voice_timers.TIMER_VOLUMES_KEY, {})
-        return voice_timers.clamp_volume(volumes.get(self._entry_id, voice_timers.DEFAULT_VOLUME))
-
-    async def async_send_timer_sound(self) -> bool:
-        """The finished-timer sound and volume (Timer sound, Timer volume)."""
-        if self._panel_online is not True:
-            return False  # Sent on the next connect.
-        return await self._async_send_timer_command(voice_timers.build_sound_command(
-            voice_timers.panel_sound(self.timer_sound_option()), self.timer_volume()))
-
-    async def _async_send_timers(self) -> bool:
-        if self._panel_online is not True:
-            return False  # Sent on the next connect.
-        return await self._async_send_timer_command(
-            voice_timers.build_timers_command(self._timers.timers()))
-
-    @callback
-    def _schedule_timer_state(self) -> None:
-        # One pending send per panel; a newer connect replaces it.
-        if self._timer_connect_task is not None:
-            self._timer_connect_task.cancel()
-        self._timer_connect_task = self.hass.async_create_background_task(
-            self._async_send_timer_state(), f"hometiles_timers_{self._entry_id}")
-
-    async def _async_send_timer_state(self) -> None:
-        # The panel subscribes to its commands right after it connected.
-        await asyncio.sleep(TIMER_CONNECT_DELAY_S)
-        if self._panel_online is not True:
-            return
-        await self.async_send_timer_sound()
-        await self._async_send_timers()
-
-    async def _async_send_timer_command(self, payload: str) -> bool:
-        try:
-            sent = await self._async_send_assist(payload)
-        except Exception:  # noqa: BLE001 - the next change or connect sends again
-            _LOGGER.debug("HomeTiles timers for %s not sent", self._base, exc_info=True)
-            sent = False
-        if not sent and self._warnings.allow("timers_not_sent", monotonic()):
-            _LOGGER.warning("HomeTiles timers for %s not sent: panel not connected", self._base)
-        return sent
-
-    async def _async_handle_timer_request(self, request: dict) -> None:
-        op = request["op"]
-        manager = self._timer_manager()
-        try:
-            if op == "start":
-                if manager is None or self._timer_device_id is None:
-                    raise HomeAssistantError("timers unavailable")
-                manager.start_timer(self._timer_device_id, None, None, request["seconds"],
-                                    self.hass.config.language, name=request["name"])
-                return
-            timer_id = request["id"]
-            if op == "speak":
-                await self._async_speak_timer_done(timer_id)
-                return
-            if op == "play_sound":
-                await self._async_play_timer_sound()
-                return
-            # Only this panel's own timers.
-            if manager is None or not self._timers.owns(timer_id):
-                # A warning, not a debug line: a control that does nothing
-                # must say why (user 2026-12-08).
-                if self._warnings.allow(f"timer_ignored_{op}", monotonic()):
-                    _LOGGER.warning(
-                        "HomeTiles timer request %s for %s on %s ignored: %s (known: %s)",
-                        op, timer_id, self._base,
-                        "no timer manager" if manager is None else "not this panel's timer",
-                        ", ".join(str(getattr(timer, "id", "?")) for timer in self._timers.timers())
-                        or "none")
-                return
-            await voice_timers.control_timer(manager, op, timer_id, request.get("seconds"))
-        except Exception as err:  # noqa: BLE001 - a lost timer must not break the topic
-            if self._warnings.allow(f"timer_{op}", monotonic()):
-                _LOGGER.warning("HomeTiles timer request %s on %s failed: %s",
-                                op, self._base, err)
+        return getattr(registry_entry, "device_id", None)
 
     async def _async_speak_timer_done(self, timer_id: str) -> None:
         finished = self._timers.finished(timer_id)
@@ -542,59 +429,7 @@ class HomeTilesAssistSatellite(AssistSatelliteEntity):
             message=voice_timers.done_phrase(name, language or self.hass.config.language),
             preannounce=False)
 
-    async def _async_play_timer_sound(self) -> None:
-        """The user's own sound file, decoded by the Bridge for the panel and
-        fetched by the media players of the panel's Audio page."""
-        option = self.timer_sound_option()
-        if voice_timers.panel_sound(option) != voice_timers.SOUND_BRIDGE:
-            return
-        bridge = self._bridge()
-        targets = self._sound_targets()
-        if targets.speakers and bridge is not None:
-            path = self.hass.config.path(*voice_timers.SOUNDS_DIR, option)
-            if await self.hass.async_add_executor_job(voice_timers.sound_file_usable, path):
-                for target in targets.speakers:
-                    await bridge.async_play_on_speaker(
-                        target.entity, own_sound_path(option), chime_level(target.volume, self.timer_volume()))
-        if not targets.panel:
-            return
-        create_stream = getattr(bridge, "async_create_audio_stream", None)
-        if not self._speaker_streams or create_stream is None:
-            if self._warnings.allow("timer_sound_stream", monotonic()):
-                _LOGGER.warning("HomeTiles timer sound %s for %s not played: the panel takes "
-                                "no Bridge streams", option, self._base)
-            return
-        path = self.hass.config.path(*voice_timers.SOUNDS_DIR, option)
-        current_url = getattr(bridge, "audio_stream_url", None)
-        if current_url is not None and current_url() == path:
-            return  # Still playing from the previous round.
-        if not await self.hass.async_add_executor_job(voice_timers.sound_file_usable, path):
-            if self._warnings.allow("timer_sound_missing", monotonic()):
-                _LOGGER.warning("HomeTiles timer sound %s for %s not played: the file is "
-                                "missing or too large", option, self._base)
-            return
-        url = await create_stream(path, speaker.AUDIO_RATE_MUSIC, local=True)
-        await speaker.async_publish_audio_command(
-            self.hass, bridge, self._paired, self._base,
-            speaker.build_play_command(speaker.new_request_id(), url, timer=True), mqtt.async_publish)
-
     # Commands ------------------------------------------------------------
-
-    def _bridge(self):
-        data = getattr(self.hass, "data", None)
-        domain = data.get(DOMAIN, {}) if isinstance(data, dict) else {}
-        return domain.get("entries", {}).get(self._entry_id)
-
-    def _sound_targets(self) -> SoundTargets:
-        """The speakers of the panel's Audio page (sound_targets.py); a panel
-        that sent none plays on its own speaker."""
-        targets = getattr(self._bridge(), "sound_targets", None)
-        return targets if isinstance(targets, SoundTargets) else SoundTargets()
-
-    async def _async_send_assist(self, payload: str) -> bool:
-        # Commands, never retained state; sealed when the panel is paired.
-        return await async_publish_assist_command(
-            self.hass, self._bridge(), self._paired, self._base, payload, mqtt.async_publish)
 
     async def _async_publish_stop(self, session_id: str) -> None:
         try:

@@ -457,6 +457,9 @@ class BridgeWiringTest(unittest.IsolatedAsyncioTestCase):
             # The Audio page's speakers (sound_targets.py): only subscribed here.
             "async_register_sound_views": lambda hass: None,
             "sound_status_topic": lambda base: f"{base}/stat/sound",
+            # No timer host: these panels have no "timers" capability.
+            "merged_capabilities_data": lambda entry: {},
+            "supports": lambda data, capability: False,
         }
         self.Bridge = bridge_class(scope)
         self.handled = []

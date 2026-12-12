@@ -52,7 +52,9 @@ async def async_setup_entry(
     # Forwarded only with the panel's Assist (ASSIST_PLATFORMS): the Timer
     # volume. Display brightness is the light platform's; this number class
     # stays for reference and is not created.
-    if supports(merged_capabilities_data(entry), "audio_input"):
+    capabilities = merged_capabilities_data(entry)
+    # Also a panel without a microphone that keeps timers (timer_host.py).
+    if supports(capabilities, "audio_input") or supports(capabilities, "timers"):
         from .timer_volume_number import HomeTilesTimerVolumeNumber
 
         async_add_entities([HomeTilesTimerVolumeNumber(entry)])
