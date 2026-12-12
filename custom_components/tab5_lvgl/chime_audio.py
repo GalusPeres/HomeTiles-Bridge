@@ -26,6 +26,11 @@ RELEASE_MS = 25.0
 # The ring pattern: a chime, this gap, the chime again.
 REPEAT_GAP_MS = 250
 MAX_REPEATS = 4
+# Silence before a chime on a media player: Sonos ramps from its own volume
+# to the announcement's level once the clip starts, so a chime without it
+# began quiet and grew louder while it played (user 2026-12-12, speaker at
+# 8 %, message sound at 50 %). The ramp ends in this silence.
+LEAD_MS = 1000
 
 # Tones: (partials as (ratio, weight), decay_ms; 0 = no decay).
 _PURE = (((1.0, 1.0), (2.0, 0.12)), 380)
@@ -131,8 +136,9 @@ def render(chime: int, repeats: int = 1, rate: int = SAMPLE_RATE) -> list[int]:
 
 @lru_cache(maxsize=CHIME_COUNT * MAX_REPEATS)
 def chime_wav(chime: int, repeats: int = 1) -> bytes:
-    """The chime as a WAV file (16-bit PCM, mono, 22.05 kHz)."""
-    samples = render(chime, repeats)
+    """The chime as a WAV file (16-bit PCM, mono, 22.05 kHz), after LEAD_MS
+    of silence."""
+    samples = [0] * _frames(LEAD_MS, SAMPLE_RATE) + render(chime, repeats)
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav:
         wav.setnchannels(1)
@@ -143,5 +149,5 @@ def chime_wav(chime: int, repeats: int = 1) -> bytes:
 
 
 def wav_seconds(chime: int, repeats: int = 1) -> float:
-    """How long the file plays."""
-    return (length_ms(chime) * repeats + REPEAT_GAP_MS * (repeats - 1)) / 1000.0
+    """How long the file plays, its silence included."""
+    return (LEAD_MS + length_ms(chime) * repeats + REPEAT_GAP_MS * (repeats - 1)) / 1000.0
