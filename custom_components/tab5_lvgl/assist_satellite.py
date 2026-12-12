@@ -589,17 +589,19 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         # Relative /api/tts_proxy URLs become absolute and signed, so the
         # panel can fetch them without a token of its own.
         url = async_process_play_media_url(self.hass, path)
-        # The media players of the panel's Audio page say it too.
+        # The Audio page's Assist speakers say it (user 2026-12-12: one list
+        # with a switch per speaker).
         targets = self._sound_targets()
+        answering = targets.with_role("assist")
         bridge = self._bridge()
         if bridge is not None:
-            for target in targets.speakers:
+            for target in answering:
                 self.hass.async_create_task(
                     bridge.async_play_on_speaker(target.entity, url, speaker_level(target.volume)))
-        if not targets.panel:
+        if not targets.panel_assist:
             # Only the media players: the answer ends after its own length.
             # Without any speaker nothing plays and RUN_END finishes it.
-            if targets.speakers and bridge is not None:
+            if answering and bridge is not None:
                 request_id = speaker.new_request_id()
                 self._tts_request_id = request_id
                 self._arm_tts_timer(request_id)

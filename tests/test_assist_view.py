@@ -106,7 +106,8 @@ class WiringTest(unittest.TestCase):
         restore = source[source.index("async def async_restore_speakers"):source.index("async def _async_volume_set")]
         self.assertIn("restore_due(state.attributes.get(\"volume_level\"), lowered)", restore)
         self.assertIn("await self._async_volume_set(entity_id, saved)", restore)
-        self.assertIn("await self.async_restore_speakers()", source[source.index("async def async_unload"):])
+        # Everything lowered (a sound, Assist) goes back before the entry goes.
+        self.assertIn("await self._async_restore_all_speakers()", source[source.index("async def async_unload"):])
 
 
 if __name__ == "__main__":

@@ -46,11 +46,44 @@ class SoundRequestTest(unittest.TestCase):
         self.assertIsNone(targets.volume_of("media_player.bath"))
         silent = TARGETS.parse_request(b'{"v":1,"op":"speakers","panel":false,"speakers":[]}')
         self.assertFalse(silent["targets"].panel)
+        # A panel without the switches: a chime for the message speakers.
         self.assertEqual(TARGETS.parse_request('{"v":1,"op":"chime","chime":3,"repeats":2,"volume":75}'),
-                         {"op": "chime", "chime": 3, "repeats": 2, "volume": 75})
+                         {"op": "chime", "chime": 3, "repeats": 2, "volume": 75, "role": "notify"})
         self.assertEqual(TARGETS.parse_request(
             '{"v":1,"op":"test","entity":"media_player.living_room","volume":40}'),
             {"op": "test", "entity": "media_player.living_room", "volume": 40})
+
+    def test_the_switches_of_the_one_list(self):
+        # The firmware's audio_out contract test, word for word (user
+        # 2026-12-12: one list, three switches per speaker).
+        request = TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":true,"panel_notify":true,"panel_assist":false,"panel_lower":true,'
+            '"duck":30,"speakers":[{"entity":"media_player.living_room","volume":40,"notify":true,"assist":true,'
+            '"lower":true},{"entity":"media_player.kitchen","volume":100,"notify":false,"assist":true,'
+            '"lower":false}]}')
+        targets = request["targets"]
+        self.assertEqual((targets.panel, targets.panel_assist, targets.panel_lower, targets.duck),
+                         (True, False, True, 30))
+        self.assertEqual([s.entity for s in targets.with_role("notify")], ["media_player.living_room"])
+        self.assertEqual([s.entity for s in targets.with_role("assist")],
+                         ["media_player.living_room", "media_player.kitchen"])
+        self.assertEqual([s.entity for s in targets.with_role("lower")], ["media_player.living_room"])
+        # Firmware before the switches: everything everywhere, the panel
+        # answers too, its own music is not lowered.
+        old = TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":true,"duck":30,"speakers":[{"entity":"media_player.a","volume":4}]}')
+        self.assertEqual((old["targets"].panel, old["targets"].panel_assist, old["targets"].panel_lower),
+                         (True, True, False))
+        self.assertEqual(len(old["targets"].with_role("lower")), 1)
+        self.assertEqual(TARGETS.parse_request(
+            '{"v":1,"op":"chime","chime":0,"repeats":1,"volume":100,"role":"assist"}'),
+            {"op": "chime", "chime": 0, "repeats": 1, "volume": 100, "role": "assist"})
+        self.assertEqual(TARGETS.parse_request('{"v":1,"op":"duck_test"}'), {"op": "duck_test"})
+        for payload in ('{"v":1,"op":"chime","chime":0,"repeats":1,"volume":100,"role":"lower"}',
+                        '{"v":1,"op":"speakers","panel":true,"panel_notify":1,"speakers":[]}',
+                        '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"media_player.a","volume":4,'
+                        '"lower":"yes"}]}'):
+            self.assertIsNone(TARGETS.parse_request(payload), payload)
 
     def test_released_speakers_keep_the_rest_of_the_list(self):
         # v0.9.11b7 rebuilt the list from the released speakers alone: the
@@ -237,6 +270,23 @@ class SoundWiringTest(unittest.TestCase):
         self.assertIn("play_call(platform, entity_id, url, level, announce)", play)
         self.assertIn("er.async_get(self.hass).async_get(entity_id)", play)
         self.assertIn("async_process_play_media_url(self.hass, path_or_url)", play)
+        # A chime plays on the speakers with its switch and lowers the
+        # lowering ones for its length; the lowering's Test does the same with
+        # the test chime.
+        self.assertIn('await self.async_duck_for(chime_seconds(request["chime"], request["repeats"]))', handler)
+        self.assertIn('for speaker in self.sound_targets.with_role(request["role"]):', handler)
+        self.assertIn('if request["op"] == "duck_test":', handler)
+        self.assertIn("await self.async_duck_for(chime_seconds(TEST_CHIME, 1))", handler)
+        # Lowered while anything holds it: a sound, Assist; back only once
+        # nothing does, then to the saved volume unless it changed meanwhile.
+        duck = source[source.index("def _lowering_entities"):source.index("async def _async_volume_set")]
+        self.assertIn('entities = [speaker.entity for speaker in targets.with_role("lower")]', duck)
+        self.assertIn('speaker_unique_id(entry_device_id(self.entry))', duck)
+        self.assertIn("self._duck_holds.add(reason)", duck)
+        self.assertIn("self._duck_holds.discard(reason)\n    if self._duck_holds:\n      return", duck)
+        self.assertIn("if entity_id in self._ducked:\n        continue", duck)
+        self.assertIn("self._duck_sound_cancel = async_call_later(self.hass, seconds, self._async_sound_over)", duck)
+        self.assertIn('await self.async_restore_speakers("sound")', duck)
         may = source[source.index("def panel_may_play_on"):source.index("async def _async_handle_sound_request")]
         self.assertIn("if self._panel_secured():", may)
         self.assertIn("self._released.values()", may)
@@ -246,7 +296,8 @@ class SoundWiringTest(unittest.TestCase):
         answer = source[source.index("def _play_answer"):source.index("async def _async_send_answer")]
         self.assertIn("bridge.async_play_on_speaker(target.entity, url, speaker_level(target.volume))", answer)
         # Without "This panel" the answer stays off the panel.
-        self.assertLess(answer.index("if not targets.panel:"), answer.index("speaker.playable_url_error"))
+        self.assertIn('answering = targets.with_role("assist")', answer)
+        self.assertLess(answer.index("if not targets.panel_assist:"), answer.index("speaker.playable_url_error"))
         self.assertIn('self._async_finish_after_answer(request_id, tts_output.get("media_id"))', answer)
         finish = source[source.index("async def _async_finish_after_answer"):]
         self.assertIn("tts.async_get_media_source_audio(self.hass, media_id)", finish)
@@ -254,6 +305,7 @@ class SoundWiringTest(unittest.TestCase):
         timers = self.read("timer_host.py")
         sound = timers[timers.index("async def _async_play_timer_sound"):timers.index("def _bridge(self)")]
         self.assertIn("own_sound_path(option), chime_level(target.volume, self.timer_volume())", sound)
+        self.assertIn('playing = targets.with_role("notify")', sound)
         self.assertLess(sound.index("if not targets.panel:"), sound.index("create_stream ="))
 
     def test_a_panel_without_a_microphone_keeps_timers(self):

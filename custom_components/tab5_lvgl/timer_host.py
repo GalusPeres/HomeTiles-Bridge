@@ -177,10 +177,11 @@ class PanelTimersMixin:
             return
         bridge = self._bridge()
         targets = self._sound_targets()
-        if targets.speakers and bridge is not None:
+        playing = targets.with_role("notify")
+        if playing and bridge is not None:
             path = self.hass.config.path(*voice_timers.SOUNDS_DIR, option)
             if await self.hass.async_add_executor_job(voice_timers.sound_file_usable, path):
-                for target in targets.speakers:
+                for target in playing:
                     await bridge.async_play_on_speaker(
                         target.entity, own_sound_path(option), chime_level(target.volume, self.timer_volume()))
         if not targets.panel:

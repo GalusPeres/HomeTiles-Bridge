@@ -39,7 +39,7 @@ import re
 import wave
 from urllib.parse import quote
 from dataclasses import dataclass, field, replace
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Mapping, Optional
 
 SOUND_LEAF = "sound"
 PROTOCOL_VERSION = 1
@@ -68,18 +68,34 @@ def valid_entity(entity: Any) -> bool:
 class Speaker:
     entity: str
     volume: int  # percent
+    # The Audio page's three switches (user 2026-12-12): message and timer
+    # sounds, Assist (the wake word's sound and the answers), lowering while
+    # those play or Assist listens. A panel without them sends none: on.
+    notify: bool = True
+    assist: bool = True
+    lower: bool = True
 
 
 @dataclass
 class SoundTargets:
     """What the panel's last "speakers" request said."""
 
+    # The panel's own speaker plays the message and timer sounds.
     panel: bool = True
     speakers: tuple[Speaker, ...] = ()
     # The panel sent a list (firmware with the Audio page).
     announced: bool = False
-    # Percent of their volume the speakers play music at while Assist runs.
+    # Percent of their volume the lowering speakers play music at while a
+    # sound plays or Assist runs.
     duck: int = 100
+    # The panel's own speaker plays Assist's answers; its own music is
+    # lowered too.
+    panel_assist: bool = True
+    panel_lower: bool = False
+
+    def with_role(self, role: str) -> tuple[Speaker, ...]:
+        """The media players with this switch on (notify, assist, lower)."""
+        return tuple(speaker for speaker in self.speakers if getattr(speaker, role))
 
     def volume_of(self, entity: str) -> Optional[int]:
         for speaker in self.speakers:
@@ -94,6 +110,23 @@ class SoundTargets:
         allowed = tuple(speaker for speaker in self.speakers if may_play(speaker.entity))
         refused = [speaker.entity for speaker in self.speakers if speaker not in allowed]
         return replace(self, speakers=allowed), refused
+
+
+# Which speakers a chime plays on: the message and timer sounds, or Assist's
+# (the wake word's sound).
+CHIME_ROLES = ("notify", "assist")
+
+
+def _roles(item: Mapping[str, Any], prefix: str, default: bool) -> Optional[tuple[bool, bool, bool]]:
+    """(notify, assist, lower) from `prefix`notify/assist/lower; a missing
+    one is `default`, anything but a boolean makes it invalid."""
+    out = []
+    for role in ("notify", "assist", "lower"):
+        value = item.get(prefix + role, default)
+        if type(value) is not bool:
+            return None
+        out.append(value)
+    return out[0], out[1], out[2]
 
 
 def _percent(value: Any) -> Optional[int]:
@@ -132,21 +165,34 @@ def parse_request(payload: Any) -> Optional[dict[str, Any]]:
                 return None
             entity = item.get("entity")
             volume = _percent(item.get("volume"))
-            if not valid_entity(entity) or volume is None or any(s.entity == entity for s in parsed):
+            roles = _roles(item, "", True)
+            if (not valid_entity(entity) or volume is None or roles is None
+                    or any(s.entity == entity for s in parsed)):
                 return None
-            parsed.append(Speaker(entity, volume))
+            parsed.append(Speaker(entity, volume, *roles))
         duck = payload.get("duck", 100)
         if _percent(duck) is None:
             return None
-        return {"op": op, "targets": SoundTargets(panel, tuple(parsed), True, duck)}
+        # Firmware without the switches sends "panel" alone: the panel then
+        # answers too and its music is not lowered.
+        own = _roles(payload, "panel_", panel)
+        if own is None:
+            return None
+        notify, assist, lower = own
+        if "panel_lower" not in payload:
+            lower = False
+        return {"op": op, "targets": SoundTargets(notify, tuple(parsed), True, duck, assist, lower)}
     if op == "chime":
         chime = payload.get("chime")
         repeats = payload.get("repeats")
         volume = _percent(payload.get("volume"))
+        role = payload.get("role", "notify")
         if (type(chime) is not int or not 0 <= chime < CHIME_COUNT or type(repeats) is not int
-                or not 1 <= repeats <= MAX_REPEATS or volume is None):
+                or not 1 <= repeats <= MAX_REPEATS or volume is None or role not in CHIME_ROLES):
             return None
-        return {"op": op, "chime": chime, "repeats": repeats, "volume": volume}
+        return {"op": op, "chime": chime, "repeats": repeats, "volume": volume, "role": role}
+    if op == "duck_test":
+        return {"op": op}
     if op == "test":
         entity = payload.get("entity")
         volume = _percent(payload.get("volume"))

@@ -309,7 +309,9 @@ from .speaker import (
   audio_command_topic,
   build_play_command,
   new_request_id,
+  speaker_unique_id,
 )
+from .chime_audio import wav_seconds as chime_seconds
 from .assist import assist_command_topic
 from .panel_messages import messages_command_topic
 from .sound_targets import (
@@ -1885,9 +1887,13 @@ class Tab5Bridge:
     self.sound_targets = SoundTargets()
     self._sound_limiter = RequestLimiter()
     self._unsub_sound = None
-    # Speakers lowered while Assist runs: entity -> (saved, lowered volume).
+    # Speakers lowered while a sound plays or Assist runs: entity -> (saved,
+    # lowered volume), and why they are down ("assist", "sound"); they go
+    # back once nothing holds them.
     self._ducked: Dict[str, Tuple[float, float]] = {}
+    self._duck_holds: set = set()
     self._duck_cancel = None
+    self._duck_sound_cancel = None
     # Timers of a panel without the Assist satellite (timer_host.py).
     self._timer_host: Optional[PanelTimerHost] = None
     self.command_status: Dict[str, Any] = {"state": "unknown", "kid": None}
@@ -2526,8 +2532,8 @@ class Tab5Bridge:
     if self._unsub_sound:
       self._unsub_sound()
       self._unsub_sound = None
-    # Music lowered for Assist goes back before the entry goes.
-    await self.async_restore_speakers()
+    # Lowered music goes back before the entry goes.
+    await self._async_restore_all_speakers()
     if self._timer_host is not None:
       await self._timer_host.async_stop()
       self._timer_host = None
@@ -3679,10 +3685,20 @@ class Tab5Bridge:
       _LOGGER.debug("HomeTiles sound request from %s dropped: too many", self.base_topic)
       return
     if request["op"] == "chime":
+      # The speakers with the chime's switch play it; the lowering ones go
+      # down for its length (the panel plays its own part itself).
       path = chime_path(request["chime"], request["repeats"])
-      for speaker in self.sound_targets.speakers:
+      await self.async_duck_for(chime_seconds(request["chime"], request["repeats"]))
+      for speaker in self.sound_targets.with_role(request["role"]):
         await self.async_play_on_speaker(
           speaker.entity, path, chime_level(speaker.volume, request["volume"]))
+      return
+    if request["op"] == "duck_test":
+      # The lowering's Test button: down while the test chime plays on the
+      # message speakers, then back.
+      await self.async_duck_for(chime_seconds(TEST_CHIME, 1))
+      for speaker in self.sound_targets.with_role("notify"):
+        await self.async_play_on_speaker(speaker.entity, chime_path(TEST_CHIME, 1), speaker_level(speaker.volume))
       return
     entity = request["entity"]
     if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):
@@ -3722,30 +3738,69 @@ class Tab5Bridge:
       return False
     return True
 
-  async def async_duck_speakers(self) -> None:
-    """Assist listens: the Audio page's speakers that play music go to their
-    "duck" percent (sound_targets.py) until async_restore_speakers()."""
+  def _lowering_entities(self) -> list:
+    """The media players the Audio page lowers: those with the switch, and
+    the panel's own speaker when its switch is on."""
     targets = self.sound_targets
-    if targets.duck >= 100 or self._ducked:
+    entities = [speaker.entity for speaker in targets.with_role("lower")]
+    if targets.panel_lower and self.entry is not None:
+      own = er.async_get(self.hass).async_get_entity_id(
+        "media_player", DOMAIN, speaker_unique_id(entry_device_id(self.entry)))
+      if own and own not in entities:
+        entities.append(own)
+    return entities
+
+  async def async_duck_speakers(self, reason: str = "assist") -> None:
+    """A sound plays or Assist listens: the lowering speakers that play music
+    go to their "duck" percent (sound_targets.py) until nothing holds them
+    (async_restore_speakers)."""
+    self._duck_holds.add(reason)
+    targets = self.sound_targets
+    if targets.duck >= 100:
       return
-    for speaker in targets.speakers:
-      state = self.hass.states.get(speaker.entity)
+    for entity_id in self._lowering_entities():
+      if entity_id in self._ducked:
+        continue
+      state = self.hass.states.get(entity_id)
       plan = duck_volume(state.state if state else None,
                          state.attributes.get("volume_level") if state else None, targets.duck)
       if plan is None:
         continue
-      self._ducked[speaker.entity] = plan
-      await self._async_volume_set(speaker.entity, plan[1])
+      self._ducked[entity_id] = plan
+      _LOGGER.debug("HomeTiles music on %s lowered for %s (%s): %.2f -> %.2f",
+                    entity_id, self.base_topic, reason, plan[0], plan[1])
+      await self._async_volume_set(entity_id, plan[1])
     if self._ducked and self._duck_cancel is None:
       self._duck_cancel = async_call_later(self.hass, DUCK_MAX_S, self._async_duck_timeout)
 
+  async def async_duck_for(self, seconds: float) -> None:
+    """A sound of `seconds`: lowered until it ends; a newer one extends it."""
+    if self._duck_sound_cancel is not None:
+      self._duck_sound_cancel()
+    self._duck_sound_cancel = async_call_later(self.hass, seconds, self._async_sound_over)
+    await self.async_duck_speakers("sound")
+
+  async def _async_sound_over(self, _now) -> None:
+    self._duck_sound_cancel = None
+    await self.async_restore_speakers("sound")
+
   async def _async_duck_timeout(self, _now) -> None:
     self._duck_cancel = None
-    await self.async_restore_speakers()
+    await self._async_restore_all_speakers()
 
-  async def async_restore_speakers(self) -> None:
-    """Assist is idle again: each lowered speaker back to its volume, unless
-    somebody changed it meanwhile."""
+  async def _async_restore_all_speakers(self) -> None:
+    if self._duck_sound_cancel is not None:
+      self._duck_sound_cancel()
+      self._duck_sound_cancel = None
+    self._duck_holds.clear()
+    await self.async_restore_speakers("assist")
+
+  async def async_restore_speakers(self, reason: str = "assist") -> None:
+    """`reason` is over: once nothing holds them, each lowered speaker goes
+    back to its volume, unless somebody changed it meanwhile."""
+    self._duck_holds.discard(reason)
+    if self._duck_holds:
+      return
     if self._duck_cancel is not None:
       self._duck_cancel()
       self._duck_cancel = None
@@ -3755,6 +3810,7 @@ class Tab5Bridge:
       if state is None or not restore_due(state.attributes.get("volume_level"), lowered):
         _LOGGER.debug("HomeTiles music on %s left as it is: its volume changed meanwhile", entity_id)
         continue
+      _LOGGER.debug("HomeTiles music on %s back to %.2f for %s", entity_id, saved, self.base_topic)
       await self._async_volume_set(entity_id, saved)
 
   async def _async_volume_set(self, entity_id: str, level: float) -> None:
