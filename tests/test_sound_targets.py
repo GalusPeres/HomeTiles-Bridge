@@ -182,10 +182,10 @@ class ChimeAudioTest(unittest.TestCase):
             self.assertEqual((wav.getnchannels(), wav.getsampwidth(), wav.getframerate()), (1, 2, 22050))
             self.assertAlmostEqual(wav.getnframes() / 22050, CHIMES.wav_seconds(3, 2), places=2)
             frames = wav.readframes(wav.getnframes())
-        # A second of silence first: Sonos ramps to the announcement's level
+        # Half a second of silence first: Sonos ramps to the announcement's level
         # in it, so the chime starts at its level (user 2026-12-12).
         lead = CHIMES._frames(CHIMES.LEAD_MS, CHIMES.SAMPLE_RATE)
-        self.assertEqual(CHIMES.LEAD_MS, 1000)
+        self.assertEqual(CHIMES.LEAD_MS, 500)
         self.assertEqual(frames[:lead * 2], b"\x00\x00" * lead)
         self.assertNotEqual(frames[lead * 2:lead * 2 + 2000], b"\x00" * 2000)
         with self.assertRaises(ValueError):

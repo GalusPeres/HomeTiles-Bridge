@@ -29,8 +29,9 @@ MAX_REPEATS = 4
 # Silence before a chime on a media player: Sonos ramps from its own volume
 # to the announcement's level once the clip starts, so a chime without it
 # began quiet and grew louder while it played (user 2026-12-12, speaker at
-# 8 %, message sound at 50 %). The ramp ends in this silence.
-LEAD_MS = 1000
+# 8 %, message sound at 50 %). The ramp ends in this silence; a whole second
+# lowered the music noticeably before the chime came (user 2026-12-12).
+LEAD_MS = 500
 
 # Tones: (partials as (ratio, weight), decay_ms; 0 = no decay).
 _PURE = (((1.0, 1.0), (2.0, 0.12)), 380)
