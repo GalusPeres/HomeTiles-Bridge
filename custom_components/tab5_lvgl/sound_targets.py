@@ -38,8 +38,8 @@ import json
 import re
 import wave
 from urllib.parse import quote
-from dataclasses import dataclass, field
-from typing import Any, Optional
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Optional
 
 SOUND_LEAF = "sound"
 PROTOCOL_VERSION = 1
@@ -86,6 +86,14 @@ class SoundTargets:
             if speaker.entity == entity:
                 return speaker.volume
         return None
+
+    def released(self, may_play: Callable[[str], bool]) -> tuple["SoundTargets", list[str]]:
+        """The list with only the speakers the panel may play on, everything
+        else as the panel sent it (its own speaker, the music's percent while
+        Assist runs), and the refused entities."""
+        allowed = tuple(speaker for speaker in self.speakers if may_play(speaker.entity))
+        refused = [speaker.entity for speaker in self.speakers if speaker not in allowed]
+        return replace(self, speakers=allowed), refused
 
 
 def _percent(value: Any) -> Optional[int]:

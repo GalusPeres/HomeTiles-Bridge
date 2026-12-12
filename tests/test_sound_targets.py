@@ -52,6 +52,24 @@ class SoundRequestTest(unittest.TestCase):
             '{"v":1,"op":"test","entity":"media_player.living_room","volume":40}'),
             {"op": "test", "entity": "media_player.living_room", "volume": 40})
 
+    def test_released_speakers_keep_the_rest_of_the_list(self):
+        # v0.9.11b7 rebuilt the list from the released speakers alone: the
+        # music's percent fell back to 100 and Assist never lowered it.
+        request = TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":false,"duck":30,"speakers":['
+            '{"entity":"media_player.wohnzimmer_tv","volume":10},{"entity":"media_player.bath","volume":50}]}')
+        targets, refused = request["targets"].released(lambda entity: entity != "media_player.bath")
+        self.assertEqual(refused, ["media_player.bath"])
+        self.assertEqual([(s.entity, s.volume) for s in targets.speakers], [("media_player.wohnzimmer_tv", 10)])
+        self.assertEqual((targets.panel, targets.announced, targets.duck), (False, True, 30))
+        everything, none = request["targets"].released(lambda entity: True)
+        self.assertEqual((len(everything.speakers), none, everything.duck), (2, [], 30))
+        # The Bridge stores exactly that list.
+        source = (ROOT / "__init__.py").read_text(encoding="utf-8")
+        self.assertIn('targets, refused = request["targets"].released(self.panel_may_play_on)', source)
+        self.assertIn("self.sound_targets = targets\n", source.replace("\r\n", "\n"))
+        self.assertNotIn("SoundTargets(targets.panel, allowed, True)", source)
+
     def test_invalid_requests_are_dropped(self):
         for payload in (
                 "", "not json", "[]", '{"v":2,"op":"chime","chime":0,"repeats":1,"volume":5}',
@@ -205,7 +223,7 @@ class SoundWiringTest(unittest.TestCase):
                          source.index("async def async_play_on_speaker")]
         # Only media players the panel may use: with a password every one,
         # else the released ones; a refused one is named in a warning.
-        self.assertIn("if self.panel_may_play_on(speaker.entity)", handler)
+        self.assertIn('request["targets"].released(self.panel_may_play_on)', handler)
         self.assertIn("_LOGGER.warning(", handler)
         self.assertIn("self._sound_limiter.allow(monotonic())", handler)
         self.assertIn("chime_level(speaker.volume, request[\"volume\"])", handler)

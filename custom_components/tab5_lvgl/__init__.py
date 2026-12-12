@@ -3664,16 +3664,16 @@ class Tab5Bridge:
       _LOGGER.debug("HomeTiles sound request from %s ignored: invalid", self.base_topic)
       return
     if request["op"] == "speakers":
-      targets = request["targets"]
-      allowed = tuple(speaker for speaker in targets.speakers if self.panel_may_play_on(speaker.entity))
-      refused = [speaker.entity for speaker in targets.speakers if speaker not in allowed]
+      # Only released speakers; the rest of the list (its own speaker, the
+      # music's percent while Assist runs) stays as the panel sent it.
+      targets, refused = request["targets"].released(self.panel_may_play_on)
       if refused:
         # A control that does nothing must say why (user 2026-12-08).
         _LOGGER.warning(
           "HomeTiles speakers %s on %s not used: not released to the panels "
           "(release them, or set a Web Admin password on the panel)",
           ", ".join(refused), self.base_topic)
-      self.sound_targets = SoundTargets(targets.panel, allowed, True)
+      self.sound_targets = targets
       return
     if not self._sound_limiter.allow(monotonic()):
       _LOGGER.debug("HomeTiles sound request from %s dropped: too many", self.base_topic)
