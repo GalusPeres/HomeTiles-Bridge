@@ -140,21 +140,23 @@ def parse_request(payload: Any) -> Optional[dict[str, Any]]:
     return None
 
 
-def chime_level(speaker_volume: int, sound_volume: int) -> float:
-    """A chime's level on a media player, 0..1: the speaker's volume times
-    the sound's own (the message or timer volume)."""
-    return round(max(0, min(100, speaker_volume)) * max(0, min(100, sound_volume)) / 10000.0, 3)
+def chime_level(speaker_volume: int, sound_volume: int) -> int:
+    """A chime's level on a media player in percent: the speaker's volume
+    times the sound's own (the message or timer volume)."""
+    return round(max(0, min(100, speaker_volume)) * max(0, min(100, sound_volume)) / 100.0)
 
 
-def speaker_level(speaker_volume: int) -> float:
-    """An answer's or the test's level on a media player, 0..1."""
-    return round(max(0, min(100, speaker_volume)) / 100.0, 3)
+def speaker_level(speaker_volume: int) -> int:
+    """An answer's or the test's level on a media player in percent."""
+    return max(0, min(100, int(speaker_volume)))
 
 
-def play_media_data(entity: str, url: str, level: float, announce: bool) -> dict[str, Any]:
+def play_media_data(entity: str, url: str, level: int, announce: bool) -> dict[str, Any]:
     """media_player.play_media service data for one sound. "announce" plays
-    it over what is playing and resumes that afterwards where the player can;
-    "extra.volume" is the level of that one announcement (Sonos)."""
+    it over what is playing: Sonos lowers its music and restores it to the
+    same level afterwards. "extra.volume" is the level of that one
+    announcement in percent (Sonos: 0..100, like its docs' `volume: 20`);
+    the player's own volume is never changed."""
     data: dict[str, Any] = {
         "entity_id": entity,
         "media_content_id": url,

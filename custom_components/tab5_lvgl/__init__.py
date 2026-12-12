@@ -3666,9 +3666,13 @@ class Tab5Bridge:
       return
     await self.async_play_on_speaker(entity, chime_path(TEST_CHIME, 1), speaker_level(request["volume"]))
 
-  async def async_play_on_speaker(self, entity_id: str, path_or_url: str, level: float) -> bool:
+  async def async_play_on_speaker(self, entity_id: str, path_or_url: str, level: int) -> bool:
     """One of the panel's sounds on a media player: as an announcement over
-    what plays, at `level`, where the player can; otherwise it just plays."""
+    what plays, at `level` percent, where the player can; otherwise it just
+    plays at the player's volume. The player's own volume is never set, so
+    its music comes back at the level it had."""
+    if level <= 0:
+      return False
     state = self.hass.states.get(entity_id)
     if state is None or state.state in ("unavailable", "unknown"):
       _LOGGER.debug("HomeTiles sound for %s not played on %s: unavailable", self.base_topic, entity_id)

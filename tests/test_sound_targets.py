@@ -80,13 +80,15 @@ class SoundRequestTest(unittest.TestCase):
         self.assertFalse(targets.announced)
 
     def test_levels_and_service_data(self):
-        self.assertEqual(TARGETS.chime_level(40, 75), 0.3)
-        self.assertEqual(TARGETS.chime_level(150, 50), 0.5)
-        self.assertEqual(TARGETS.speaker_level(40), 0.4)
-        self.assertEqual(TARGETS.play_media_data("media_player.x", "http://h/a.wav", 0.3, True), {
+        # Percent, like Sonos takes it (its docs: `extra: volume: 20`); 0.4
+        # played at Sonos' own clip level in v0.9.11b1 (user 2026-12-12).
+        self.assertEqual(TARGETS.chime_level(40, 75), 30)
+        self.assertEqual(TARGETS.chime_level(150, 50), 50)
+        self.assertEqual(TARGETS.speaker_level(40), 40)
+        self.assertEqual(TARGETS.play_media_data("media_player.x", "http://h/a.wav", 30, True), {
             "entity_id": "media_player.x", "media_content_id": "http://h/a.wav", "media_content_type": "music",
-            "announce": True, "extra": {"volume": 0.3}})
-        self.assertNotIn("announce", TARGETS.play_media_data("media_player.x", "http://h/a.wav", 0.3, False))
+            "announce": True, "extra": {"volume": 30}})
+        self.assertNotIn("announce", TARGETS.play_media_data("media_player.x", "http://h/a.wav", 30, False))
 
     def test_the_limiter_drops_a_flood(self):
         limiter = TARGETS.RequestLimiter()
@@ -184,6 +186,9 @@ class SoundWiringTest(unittest.TestCase):
         self.assertIn("if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):",
                       handler)
         play = source[source.index("async def async_play_on_speaker"):source.index("def panel_may_watch")]
+        # The player's own volume is never set: its music comes back at its level.
+        self.assertNotIn("volume_set", play)
+        self.assertIn("if level <= 0:", play)
         self.assertIn("MediaPlayerEntityFeature.MEDIA_ANNOUNCE", play)
         self.assertIn("async_process_play_media_url(self.hass, path_or_url)", play)
         self.assertIn('"media_player", "play_media"', play)
