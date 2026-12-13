@@ -328,6 +328,8 @@ from .sound_targets import (
   restore_due,
   sound_status_topic,
   speaker_level,
+  speakers_store_data,
+  stored_speakers,
 )
 from .sound_view import async_register_sound_views
 from .timer_host import PanelTimerHost
@@ -1676,6 +1678,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
   if is_bridge_entry(entry):
     return
   await Store(hass, 1, panel_entities_store_key(entry.entry_id)).async_remove()
+  await Store(hass, 1, sound_targets_store_key(entry.entry_id)).async_remove()
   sources = hass.data.get(DOMAIN, {}).get(DATA_CAMERA_SOURCES)
   if sources is not None:
     await sources.async_forget_panel(str(entry_device_id(entry)))
@@ -1688,6 +1691,11 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 def panel_entities_store_key(entry_id: str) -> str:
   """Storage of a panel's last entity declaration (Tab5Bridge)."""
   return f"{DOMAIN}.panel_entities.{entry_id}"
+
+
+def sound_targets_store_key(entry_id: str) -> str:
+  """Storage of a panel's last speaker list (Tab5Bridge, sound_targets.py)."""
+  return f"{DOMAIN}.sound_targets.{entry_id}"
 
 
 def entry_transport(entry: ConfigEntry) -> Optional[str]:
@@ -1886,6 +1894,13 @@ class Tab5Bridge:
     # The speakers the panel's sounds play on (sound_targets.py): what its
     # Audio page sent last; panels without one keep their own speaker.
     self.sound_targets = SoundTargets()
+    # The list as the panel sent it (before the release check), kept on
+    # disk: after a restart of Home Assistant the panel may send it before
+    # this entry listens (user 2026-12-13: the speakers did nothing until a
+    # switch on the Audio page was flipped).
+    self._sound_request: Optional[SoundTargets] = None
+    self._sound_request_saved: Optional[str] = None
+    self._sound_store = Store(hass, 1, sound_targets_store_key(entry.entry_id))
     self._sound_limiter = RequestLimiter()
     self._unsub_sound = None
     # Speakers lowered while a sound plays or Assist runs: entity -> (saved,
@@ -2298,6 +2313,7 @@ class Tab5Bridge:
     # The Audio page's speakers and the sounds they play (sound_targets.py);
     # firmware without the page never sends here.
     async_register_sound_views(self.hass)
+    await self._async_load_sound_request()
     self._unsub_sound = await mqtt.async_subscribe(
       self.hass,
       sound_status_topic(self.base_topic),
@@ -3663,6 +3679,39 @@ class Tab5Bridge:
       return True
     return any(entity_id in entities for entities in self._released.values())
 
+  def _apply_sound_request(self, *, log: bool) -> None:
+    """The panel's speaker list with only the speakers it may play on; the
+    rest (its own speaker, the music's percent while Assist runs) stays as
+    the panel sent it."""
+    request = self._sound_request
+    if request is None:
+      return
+    targets, refused = request.released(self.panel_may_play_on)
+    if refused and log:
+      # A control that does nothing must say why (user 2026-12-08).
+      _LOGGER.warning(
+        "HomeTiles speakers %s on %s not used: not released to the panels "
+        "(release them, or set a Web Admin password on the panel)",
+        ", ".join(refused), self.base_topic)
+    self.sound_targets = targets
+
+  async def _async_load_sound_request(self) -> None:
+    """The panel's last speaker list, until the panel sends it again."""
+    data = await self._sound_store.async_load()
+    request = stored_speakers(data)
+    if request is None:
+      return
+    self._sound_request = request
+    self._sound_request_saved = data.get("request")
+    self._apply_sound_request(log=False)
+
+  async def _async_save_sound_request(self, payload: Any) -> None:
+    data = speakers_store_data(payload)
+    if data is None or data["request"] == self._sound_request_saved:
+      return
+    self._sound_request_saved = data["request"]
+    await self._sound_store.async_save(data)
+
   async def _async_handle_sound_request(self, msg: ReceiveMessage) -> None:
     """{base}/stat/sound (sound_targets.py): the speaker list, a chime for
     them, or the Listen button's test."""
@@ -3671,16 +3720,9 @@ class Tab5Bridge:
       _LOGGER.debug("HomeTiles sound request from %s ignored: invalid", self.base_topic)
       return
     if request["op"] == "speakers":
-      # Only released speakers; the rest of the list (its own speaker, the
-      # music's percent while Assist runs) stays as the panel sent it.
-      targets, refused = request["targets"].released(self.panel_may_play_on)
-      if refused:
-        # A control that does nothing must say why (user 2026-12-08).
-        _LOGGER.warning(
-          "HomeTiles speakers %s on %s not used: not released to the panels "
-          "(release them, or set a Web Admin password on the panel)",
-          ", ".join(refused), self.base_topic)
-      self.sound_targets = targets
+      self._sound_request = request["targets"]
+      self._apply_sound_request(log=True)
+      await self._async_save_sound_request(msg.payload)
       return
     if not self._sound_limiter.allow(monotonic()):
       _LOGGER.debug("HomeTiles sound request from %s dropped: too many", self.base_topic)
@@ -3973,6 +4015,8 @@ class Tab5Bridge:
       self._panel_declaration = declaration
       await self._async_save_panel_entities()
       self._refresh_runtime_entity_lists()
+      # A Web Admin password set or removed changes which speakers it may use.
+      self._apply_sound_request(log=True)
     sources = self._camera_sources()
     if sources is not None and await sources.async_set_panel(
         str(entry_device_id(self.entry)), clean_sources(self._declaration_parts.sources),

@@ -215,6 +215,38 @@ def parse_request(payload: Any) -> Optional[dict[str, Any]]:
     return None
 
 
+def speakers_store_data(payload: Any) -> Optional[dict[str, str]]:
+    """What Tab5Bridge keeps of a "speakers" request: its text, checked like
+    on arrival; None for anything else."""
+    if isinstance(payload, (bytes, bytearray)):
+        try:
+            payload = payload.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if not isinstance(payload, str):
+        return None
+    request = parse_request(payload)
+    if request is None or request["op"] != "speakers":
+        return None
+    return {"request": payload}
+
+
+def stored_speakers(data: Any) -> Optional[SoundTargets]:
+    """The panel's last speaker list from what Tab5Bridge kept, as the panel
+    sent it (the release check comes after); None without a valid one.
+
+    After a restart of Home Assistant the panel can connect and send its list
+    before its entry listens, and the list would be lost until the next
+    change on the Audio page (user 2026-12-13).
+    """
+    if not isinstance(data, Mapping):
+        return None
+    request = parse_request(data.get("request"))
+    if request is None or request["op"] != "speakers":
+        return None
+    return request["targets"]
+
+
 def chime_level(speaker_volume: int, sound_volume: int) -> int:
     """A chime's level on a media player in percent: the speaker's volume
     times the sound's own (the message or timer volume)."""

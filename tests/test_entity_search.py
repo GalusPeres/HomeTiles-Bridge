@@ -179,7 +179,7 @@ def bridge_type():
     names = {"_released_for_list", "_search_entries", "_search_icon", "_async_handle_entities_command",
              "_energy_categories", "_energy_search_entries",
              "_async_handle_tiles_command", "_access_secured", "_secure_log_due",
-             "_async_load_panel_entities", "_async_save_panel_entities"}
+             "_async_load_panel_entities", "_async_save_panel_entities", "_apply_sound_request"}
     functions = [node for node in bridge.body if getattr(node, "name", None) in names]
     opened = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "_OpenedCommand")
     # The Energy sources' icons (the panel's rule).
@@ -278,6 +278,8 @@ class BridgeHarness(unittest.IsolatedAsyncioTestCase):
         bridge._declaration_parts = SEARCH.DeclarationParts()
         self.disk = {} if disk is None else disk
         bridge._panel_entities_store = FakeStore(self.disk)
+        # No speaker list: a declaration change leaves the speakers alone.
+        bridge._sound_request = None
         self.sent, self.refreshed, self.configs, self.snapshots = [], [], [], []
 
         async def publish(kind, text):

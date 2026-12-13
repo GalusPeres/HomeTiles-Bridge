@@ -126,7 +126,7 @@ class SoundRequestTest(unittest.TestCase):
         self.assertEqual((len(everything.speakers), none, everything.duck), (2, [], 30))
         # The Bridge stores exactly that list.
         source = (ROOT / "__init__.py").read_text(encoding="utf-8")
-        self.assertIn('targets, refused = request["targets"].released(self.panel_may_play_on)', source)
+        self.assertIn("targets, refused = request.released(self.panel_may_play_on)", source)
         self.assertIn("self.sound_targets = targets\n", source.replace("\r\n", "\n"))
         self.assertNotIn("SoundTargets(targets.panel, allowed, True)", source)
 
@@ -288,8 +288,11 @@ class SoundWiringTest(unittest.TestCase):
                          source.index("async def async_play_on_speaker")]
         # Only media players the panel may use: with a password every one,
         # else the released ones; a refused one is named in a warning.
-        self.assertIn('request["targets"].released(self.panel_may_play_on)', handler)
-        self.assertIn("_LOGGER.warning(", handler)
+        self.assertIn('self._sound_request = request["targets"]', handler)
+        self.assertIn("self._apply_sound_request(log=True)", handler)
+        apply = source[source.index("def _apply_sound_request"):source.index("async def _async_load_sound_request")]
+        self.assertIn("request.released(self.panel_may_play_on)", apply)
+        self.assertIn("_LOGGER.warning(", apply)
         self.assertIn("self._sound_limiter.allow(monotonic())", handler)
         self.assertIn("chime_level(speaker.volume, request[\"volume\"])", handler)
         self.assertIn("if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):",
@@ -374,6 +377,120 @@ class SoundWiringTest(unittest.TestCase):
         self.assertIn("parse_chime_name(name)", source)
         self.assertIn("voice_timers.valid_sound_file_name(name)", source)
         self.assertIn("voice_timers.sound_file_usable, path", source)
+
+
+class SpeakerListKeptTest(unittest.IsolatedAsyncioTestCase):
+    """The panel's speaker list survives a restart of Home Assistant (user
+    2026-12-13: the media players did nothing until a switch on the Audio page
+    was flipped). After the restart the panel can connect and send its list
+    before its entry listens (the link takes panels at once), and a list sent
+    to nobody is lost."""
+
+    LIST = ('{"v":1,"op":"speakers","panel":true,"panel_notify":false,"panel_assist":true,'
+            '"panel_lower":false,"panel_wake":true,"duck":30,"speakers":['
+            '{"entity":"media_player.kitchen","volume":40,"notify":true,"assist":false,'
+            '"lower":true,"wake":false},'
+            '{"entity":"media_player.office","volume":60,"notify":true,"assist":true,'
+            '"lower":false,"wake":false}]}')
+
+    def test_store_data(self):
+        self.assertEqual(TARGETS.speakers_store_data(self.LIST), {"request": self.LIST})
+        self.assertEqual(TARGETS.speakers_store_data(self.LIST.encode()), {"request": self.LIST})
+        # Only a valid speaker list is kept.
+        self.assertIsNone(TARGETS.speakers_store_data('{"v":1,"op":"chime","chime":3,"repeats":1,"volume":50}'))
+        self.assertIsNone(TARGETS.speakers_store_data("not json"))
+        self.assertIsNone(TARGETS.speakers_store_data(b"\xff"))
+        self.assertIsNone(TARGETS.speakers_store_data(None))
+
+    def test_stored_list_reads_back_as_sent(self):
+        kept = TARGETS.stored_speakers({"request": self.LIST})
+        self.assertEqual(kept, TARGETS.parse_request(self.LIST)["targets"])
+        self.assertEqual([s.entity for s in kept.with_role("lower")], ["media_player.kitchen"])
+        self.assertEqual(kept.duck, 30)
+        for bad in (None, [], {}, {"request": "not json"}, {"request": 5},
+                    {"request": '{"v":1,"op":"test","entity":"media_player.kitchen","volume":4}'}):
+            self.assertIsNone(TARGETS.stored_speakers(bad), bad)
+
+    def bridge(self, stored, may_play):
+        """Tab5Bridge's speaker list methods on a stand-in."""
+        import ast  # noqa: PLC0415
+        import types  # noqa: PLC0415
+
+        source = (ROOT / "__init__.py").read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        bridge = next(node for node in tree.body if getattr(node, "name", None) == "Tab5Bridge")
+        names = {"_apply_sound_request", "_async_load_sound_request", "_async_save_sound_request"}
+        methods = [node for node in bridge.body if getattr(node, "name", None) in names]
+        self.assertEqual({node.name for node in methods}, names)
+        warnings = []
+        scope = {"Any": object, "_LOGGER": types.SimpleNamespace(warning=lambda *args: warnings.append(args)),
+                 "stored_speakers": TARGETS.stored_speakers, "speakers_store_data": TARGETS.speakers_store_data}
+        cls = ast.ClassDef(name="Bridge", bases=[], keywords=[], body=methods, decorator_list=[])
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[cls], type_ignores=[])), "__init__.py", "exec"),
+             scope)
+
+        class Store:
+            def __init__(self):
+                self.saved = []
+
+            async def async_load(self):
+                return stored
+
+            async def async_save(self, data):
+                self.saved.append(data)
+
+        instance = scope["Bridge"]()
+        instance._sound_request = None
+        instance._sound_request_saved = None
+        instance._sound_store = Store()
+        instance.sound_targets = TARGETS.SoundTargets()
+        instance.panel_may_play_on = may_play
+        instance.base_topic = "tab5/panel"
+        return instance, warnings
+
+    async def test_a_restart_keeps_the_list(self):
+        bridge, warnings = self.bridge({"request": self.LIST}, lambda entity: True)
+        await bridge._async_load_sound_request()
+        self.assertEqual([s.entity for s in bridge.sound_targets.with_role("notify")],
+                         ["media_player.kitchen", "media_player.office"])
+        self.assertEqual(bridge.sound_targets.duck, 30)
+        self.assertEqual(warnings, [])
+        # The same list again is not written again; a changed one is.
+        await bridge._async_save_sound_request(self.LIST)
+        self.assertEqual(bridge._sound_store.saved, [])
+        changed = self.LIST.replace('"volume":40', '"volume":45')
+        await bridge._async_save_sound_request(changed)
+        self.assertEqual(bridge._sound_store.saved, [{"request": changed}])
+
+    async def test_the_release_check_follows_the_declaration(self):
+        allowed = {"media_player.office"}
+        bridge, warnings = self.bridge({"request": self.LIST}, lambda entity: entity in allowed)
+        await bridge._async_load_sound_request()
+        # The kept list goes through the release check, quietly at the start.
+        self.assertEqual([s.entity for s in bridge.sound_targets.speakers], ["media_player.office"])
+        self.assertEqual(warnings, [])
+        # A Web Admin password set later admits the rest (declaration change).
+        allowed.add("media_player.kitchen")
+        bridge._apply_sound_request(log=True)
+        self.assertEqual([s.entity for s in bridge.sound_targets.speakers],
+                         ["media_player.kitchen", "media_player.office"])
+
+    async def test_nothing_kept_keeps_the_defaults(self):
+        bridge, _ = self.bridge(None, lambda entity: True)
+        await bridge._async_load_sound_request()
+        self.assertIsNone(bridge._sound_request)
+        self.assertEqual(bridge.sound_targets, TARGETS.SoundTargets())
+
+    def test_wiring(self):
+        source = (ROOT / "__init__.py").read_text(encoding="utf-8")
+        setup = source[source.index("async_register_sound_views(self.hass)"):]
+        self.assertLess(setup.index("await self._async_load_sound_request()"),
+                        setup.index("self._unsub_sound = await mqtt.async_subscribe("))
+        self.assertIn("await self._async_save_sound_request(msg.payload)", source)
+        declaration = source[source.index("    if changed:\n      self._panel_declaration = declaration"):]
+        self.assertLess(declaration.index("self._apply_sound_request(log=True)"),
+                        declaration.index("sources = self._camera_sources()"))
+        self.assertIn("Store(hass, 1, sound_targets_store_key(entry.entry_id)).async_remove()", source)
 
 
 if __name__ == "__main__":
