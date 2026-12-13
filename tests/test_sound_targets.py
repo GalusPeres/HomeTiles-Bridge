@@ -114,7 +114,7 @@ class SoundRequestTest(unittest.TestCase):
                 '{"entity":"media_player.a","volume":5}]}',
                 '{"v":1,"op":"speakers","panel":true,"speakers":[' + ",".join(
                     f'{{"entity":"media_player.s{i}","volume":5}}' for i in range(5)) + "]}",
-                '{"v":1,"op":"chime","chime":5,"repeats":1,"volume":5}',
+                '{"v":1,"op":"chime","chime":8,"repeats":1,"volume":5}',
                 '{"v":1,"op":"chime","chime":1,"repeats":0,"volume":5}',
                 '{"v":1,"op":"chime","chime":1,"repeats":5,"volume":5}',
                 '{"v":1,"op":"test","entity":"media_player.Living","volume":5}',
@@ -169,7 +169,8 @@ class SoundRequestTest(unittest.TestCase):
     def test_chime_file_names(self):
         self.assertEqual(TARGETS.chime_name(3, 2), "chime-3-2.wav")
         self.assertEqual(TARGETS.parse_chime_name("chime-3-2.wav"), (3, 2))
-        for name in ("chime-5-1.wav", "chime-1-0.wav", "chime-1-5.wav", "../chime-1-1.wav", "chime-1-1.mp3", ""):
+        self.assertEqual(TARGETS.parse_chime_name("chime-7-1.wav"), (7, 1))
+        for name in ("chime-8-1.wav", "chime-1-0.wav", "chime-1-5.wav", "../chime-1-1.wav", "chime-1-1.mp3", ""):
             self.assertIsNone(TARGETS.parse_chime_name(name), name)
 
     def test_answer_length(self):
@@ -194,7 +195,9 @@ class ChimeAudioTest(unittest.TestCase):
         ids = re.findall(r'\{"([a-z_]+)",\s*\n?\s*&k', text)
         self.assertEqual(ids, [chime[0] for chime in CHIMES.CHIMES])
         for name, constant in (("_PURE", "kPure"), ("_BEEP", "kBeep"), ("_SOFT_BELL", "kSoftBell"),
-                               ("_MARIMBA", "kMarimba"), ("_BELL", "kBell")):
+                               ("_MARIMBA", "kMarimba"), ("_BELL", "kBell"),
+                               ("_WAKE_TWO", "kWakeTwo"), ("_WAKE_PING", "kWakePing"),
+                               ("_WAKE_THREE", "kWakeThree")):
             line = re.search(rf"constexpr Tone {constant} = (.*);", text).group(1)
             numbers = [float(x) for x in re.findall(r"[0-9.]+", line)]
             partials, decay = getattr(CHIMES, name)
@@ -240,7 +243,9 @@ class ChimeAudioTest(unittest.TestCase):
         self.assertEqual(frames[:lead * 2], b"\x00\x00" * lead)
         self.assertNotEqual(frames[lead * 2:lead * 2 + 2000], b"\x00" * 2000)
         with self.assertRaises(ValueError):
-            CHIMES.render(5)
+            CHIMES.render(8)
+        # The sound requests take every chime, the wake word's too.
+        self.assertEqual(TARGETS.CHIME_COUNT, CHIMES.CHIME_COUNT)
 
 
 class SoundWiringTest(unittest.TestCase):

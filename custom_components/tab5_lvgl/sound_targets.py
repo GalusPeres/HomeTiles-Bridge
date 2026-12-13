@@ -48,7 +48,9 @@ MAX_REPEATS = 4
 MAX_PAYLOAD_BYTES = 1024
 # The Listen button's sound: marimba (firmware audio_out::kTestChime).
 TEST_CHIME = 3
-CHIME_COUNT = 5
+# The built-in chimes (chime_audio.py): timer and message sounds, then the
+# wake word's short sounds.
+CHIME_COUNT = 8
 # Requests a panel may send in a window: a ringing timer asks about every
 # few seconds, Listen when tapped. More is dropped.
 LIMIT_COUNT = 8

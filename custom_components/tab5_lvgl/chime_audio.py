@@ -39,9 +39,14 @@ _BEEP = (((1.0, 1.0), (2.0, 0.08)), 250)
 _SOFT_BELL = (((1.0, 1.0), (2.76, 0.25), (5.4, 0.08)), 700)
 _MARIMBA = (((1.0, 1.0), (4.0, 0.1)), 220)
 _BELL = (((1.0, 1.0), (2.0, 0.35), (3.0, 0.12)), 420)
+_WAKE_TWO = (((1.0, 1.0), (2.0, 0.1)), 160)
+_WAKE_PING = (((1.0, 1.0), (2.0, 0.2), (3.0, 0.06)), 120)
+_WAKE_THREE = (((1.0, 1.0), (2.0, 0.1)), 120)
 
-# Chimes in the order of their stable ids (timer_chime.h, voice_timer sound
-# ids 0..4): (id, tone, notes as (hz, start_ms, length_ms, gain), level).
+# Chimes in the order of their stable ids (timer_chime.h): the timer and
+# message sounds (voice_timer sound ids 0..4), then the wake word's short
+# sounds (5..7, user 2026-12-13): (id, tone, notes as (hz, start_ms,
+# length_ms, gain), level).
 CHIMES = (
     ("rising_three", _PURE,
      ((1046.5, 0, 500, 0.8), (1318.5, 180, 500, 0.8), (1568.0, 360, 900, 0.85)), 0.333),
@@ -55,6 +60,10 @@ CHIMES = (
     ("westminster", _BELL,
      ((659.3, 0, 600, 0.85), (523.3, 450, 600, 0.85), (587.3, 900, 600, 0.85),
       (392.0, 1350, 1200, 0.9)), 0.552),
+    ("wake_two", _WAKE_TWO, ((784.0, 0, 120, 0.85), (1174.7, 95, 190, 0.9)), 0.465),
+    ("wake_ping", _WAKE_PING, ((1318.5, 0, 260, 0.9),), 0.709),
+    ("wake_three", _WAKE_THREE,
+     ((1046.5, 0, 90, 0.8), (1318.5, 70, 90, 0.8), (1568.0, 140, 170, 0.85)), 0.556),
 )
 CHIME_COUNT = len(CHIMES)
 
