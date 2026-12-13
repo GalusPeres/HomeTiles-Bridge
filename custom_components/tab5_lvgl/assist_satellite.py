@@ -359,16 +359,6 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
     def wake_listen(self) -> bool:
         return self._wake_listen
 
-    async def async_set_wake_listen(self, enabled: bool) -> None:
-        """The Listening switch; the chosen word stays while it is off."""
-        words: list[str] = []
-        if enabled:
-            words = (self._chosen_wake_words or self._available_wake_words)[:1]
-        await self._async_send_wake_words(words, enabled)
-        self._active_wake_words = words
-        self._wake_listen = enabled
-        self.async_write_ha_state()
-
     async def async_choose_wake_word(self, word: str) -> None:
         """The Wake word select: changes the word, not the listen switch."""
         if word not in self._available_wake_words:

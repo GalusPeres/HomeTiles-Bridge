@@ -21,7 +21,6 @@ EXPECTED = {
     ("select", "sleep_mains"): ("Display Standby After", "Display Standby nach"),
     ("switch", "display_rotation"): ("Display Rotation", "Display Rotation"),
     ("switch", "display_standby"): ("Display Standby", "Display Standby"),
-    ("switch", "wake_listen"): ("Listening", "Zuhören"),
     ("switch", "local_camera"): ("Camera", "Kamera"),
     ("camera", "local_camera"): ("Camera Image", "Kamerabild"),
     ("camera", "rain_radar"): ("Rain radar", "Regenradar"),

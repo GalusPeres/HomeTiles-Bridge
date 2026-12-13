@@ -84,12 +84,15 @@ def stale_messages(unique_id: str, data: Mapping[str, Any]) -> bool:
 
 
 def stale_assist(unique_id: str, domain: str, data: Mapping[str, Any]) -> bool:
-    """The microphone's satellite, button, switches or selects without audio_input."""
+    """The microphone's satellite, button, switch or selects without
+    audio_input, and the Listening switch always (Bridge 0.9.11b12: only the
+    Microphone switch, user 2026-12-13)."""
+    if domain == "switch" and unique_id.endswith("_assist_wake_listen"):
+        return True
     if supports(data, "audio_input"):
         return False
     return ((domain == "assist_satellite" and unique_id.endswith("_assist_satellite"))
             or (domain == "button" and unique_id.endswith("_assist"))
-            or (domain == "switch" and unique_id.endswith(
-                ("_assist_microphone", "_assist_wake_listen")))
+            or (domain == "switch" and unique_id.endswith("_assist_microphone"))
             or (domain == "select" and unique_id.endswith(
                 ("_assist-pipeline", "_assist-vad_sensitivity", "_assist_wake_word"))))

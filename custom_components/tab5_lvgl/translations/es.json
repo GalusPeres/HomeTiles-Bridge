@@ -323,9 +323,6 @@
       "microphone": {
         "name": "Micrófono"
       },
-      "wake_listen": {
-        "name": "Escucha"
-      },
       "display_rotation": {
         "name": "Rotación de la pantalla"
       },

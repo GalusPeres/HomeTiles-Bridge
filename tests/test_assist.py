@@ -156,7 +156,7 @@ class AssistContractTest(unittest.TestCase):
             "v": 1, "state": "idle", "wake_words": ["okay_nabu"], "active_wake_words": [],
             "chosen_wake_words": "alexa", "wake_listen": "yes"}))
         self.assertEqual((bad["chosen_wake_words"], bad["wake_listen"]), (None, None))
-        self.assertEqual(ASSIST.assist_listen_switch_unique_id("mac"), "mac_assist_wake_listen")
+        self.assertFalse(hasattr(ASSIST, "assist_listen_switch_unique_id"))
 
     def test_mic_command_and_status(self):
         self.assertEqual(json.loads(ASSIST.build_mic_command(False)),
@@ -246,6 +246,9 @@ class AssistContractTest(unittest.TestCase):
         self.assertFalse(stale("mac_assist", "switch", {}))
         self.assertTrue(stale("mac_assist_microphone", "switch", {}))
         self.assertFalse(stale("mac_assist_microphone", "switch", announced))
+        # The Listening switch is gone since Bridge 0.9.11b12, also with a microphone.
+        self.assertTrue(stale("mac_assist_wake_listen", "switch", {}))
+        self.assertTrue(stale("mac_assist_wake_listen", "switch", announced))
         self.assertTrue(stale("mac_assist-pipeline", "select", {}))
         self.assertTrue(stale("mac_assist-vad_sensitivity", "select", {}))
         self.assertFalse(stale("mac_assist-pipeline", "select", announced))
@@ -272,10 +275,11 @@ class AssistContractTest(unittest.TestCase):
             self.assertIn("name", data["entity"]["assist_satellite"]["assist"], name)
             self.assertIn("name", data["entity"]["button"]["assist"], name)
             selects = data["entity"]["select"]
-            # Only words: the Listening switch turns listening off.
+            # Only words: an empty wake word setting turns listening off.
             self.assertEqual(set(ASSIST.KNOWN_WAKE_WORDS), set(selects["wake_word"]["state"]),
                              name)
-            self.assertIn("name", data["entity"]["switch"]["wake_listen"], name)
+            # One switch for the microphone (user 2026-12-13): no Listening switch.
+            self.assertNotIn("wake_listen", data["entity"]["switch"], name)
             self.assertEqual(set(selects["pipeline"]["state"]), {"preferred"}, name)
             self.assertEqual(set(selects["vad_sensitivity"]["state"]),
                              {"default", "aggressive", "relaxed"}, name)
@@ -356,7 +360,7 @@ class AssistSelectsTest(unittest.IsolatedAsyncioTestCase):
 
 
 class WakeWordSelectTest(unittest.IsolatedAsyncioTestCase):
-    """The Wake word select lists only words; the Listening switch turns listening off."""
+    """The Wake word select lists only words; an empty wake word setting turns listening off."""
 
     def make(self):
         class Entity:
@@ -878,34 +882,28 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mqtt.published, [])
         self.assertEqual(satellite.async_get_configuration().active_wake_words, [])
 
-    async def test_listen_switch_keeps_the_chosen_word(self):
+    async def test_choosing_a_word_keeps_the_panels_listening(self):
+        # No Listening switch (user 2026-12-13): the wake word select changes the
+        # word and keeps whether the panel listens, as its status reports it.
         satellite = await self.start()
+        self.assertFalse(hasattr(satellite, "async_set_wake_listen"))
         await self.deliver(f"{BASE}/stat/assist", json.dumps({
             "v": 1, "state": "idle", "wake_words": ["okay_nabu", "alexa"],
             "active_wake_words": [], "chosen_wake_words": ["alexa"], "wake_listen": False}))
         self.assertFalse(satellite.wake_listen)
-        await satellite.async_set_wake_listen(True)
-        self.assertEqual(satellite.async_get_configuration().active_wake_words, ["alexa"])
-        await satellite.async_set_wake_listen(False)
-        self.assertEqual(satellite.async_get_configuration().active_wake_words, [])
-        # A word chosen while listening is off stays quiet.
         await satellite.async_choose_wake_word("okay_nabu")
         self.assertEqual(satellite.async_get_configuration().active_wake_words, [])
-        await satellite.async_set_wake_listen(True)
+        await self.deliver(f"{BASE}/stat/assist", json.dumps({
+            "v": 1, "state": "idle", "wake_words": ["okay_nabu", "alexa"],
+            "active_wake_words": ["okay_nabu"], "chosen_wake_words": ["okay_nabu"],
+            "wake_listen": True}))
+        await satellite.async_choose_wake_word("alexa")
+        self.assertEqual(satellite.async_get_configuration().active_wake_words, ["alexa"])
         self.assertEqual(self.assist_commands(), [
-            {"v": 1, "op": "wake_words", "active": ["alexa"], "listen": True},
-            {"v": 1, "op": "wake_words", "active": [], "listen": False},
             {"v": 1, "op": "wake_words", "active": ["okay_nabu"], "listen": False},
-            {"v": 1, "op": "wake_words", "active": ["okay_nabu"], "listen": True}])
+            {"v": 1, "op": "wake_words", "active": ["alexa"], "listen": True}])
         with self.assertRaises(FakeHomeAssistantError):
             await satellite.async_choose_wake_word("hey_jarvis")
-
-    async def test_listen_switch_with_older_firmware_picks_the_first_word(self):
-        satellite = await self.start()
-        await self.announce_wake_words(("okay_nabu", "alexa"), ())
-        await satellite.async_set_wake_listen(True)
-        self.assertEqual(self.assist_commands(),
-                         [{"v": 1, "op": "wake_words", "active": ["okay_nabu"], "listen": True}])
 
     async def test_wake_word_starts_a_run_with_its_phrase(self):
         satellite = await self.start()
@@ -1297,79 +1295,13 @@ class MicrophoneSwitchTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("build_mic_command(enabled)", source)
 
 
-class WakeListenSwitchTest(unittest.IsolatedAsyncioTestCase):
-    """The Listening switch mirrors the panel status and switches via the satellite."""
+class OneMicrophoneSwitchTest(unittest.TestCase):
+    """One switch for the microphone (user 2026-12-13: "mache bitte einfach nur
+    Mikrofon draus"): the Listening switch is gone; the wake word setting turns
+    listening on or off, the Microphone switch everything."""
 
-    def make(self):
-        class Entity:
-            async def async_added_to_hass(self):
-                pass
-
-        class Category:
-            CONFIG = "config"
-
-        written = []
-        scope = {"SwitchEntity": Entity, "EntityCategory": Category,
-                 "HomeAssistantError": FakeHomeAssistantError, "DOMAIN": "tab5_lvgl",
-                 "ASSIST_SATELLITES_KEY": ASSIST.ASSIST_SATELLITES_KEY,
-                 "assist_status_topic": ASSIST.assist_status_topic,
-                 "assist_listen_switch_unique_id": ASSIST.assist_listen_switch_unique_id,
-                 "parse_assist_status": ASSIST.parse_status, "wake_choice": ASSIST.wake_choice,
-                 "entry_device_info": lambda entry: {}, "entry_device_id": lambda entry: "mac",
-                 "ConfigEntry": object}
-        tree = ast.parse((ROOT / "switch.py").read_text(encoding="utf-8"))
-        body = [node for node in tree.body
-                if getattr(node, "name", None) == "HomeTilesWakeListenSwitch"]
-        exec(compile(ast.fix_missing_locations(ast.Module(body=body, type_ignores=[])),
-                     "switch.py", "exec"), scope)
-        switch = scope["HomeTilesWakeListenSwitch"](types.SimpleNamespace(entry_id="e1"), BASE)
-        switch.async_write_ha_state = lambda: written.append(switch._attr_is_on)
-        return switch, written
-
-    def test_mirrors_the_panel_status(self):
-        switch, _ = self.make()
-        self.assertEqual(switch._attr_unique_id, "mac_assist_wake_listen")
-        self.assertEqual(switch._attr_entity_category, "config")
-        self.assertFalse(switch._attr_available)
-        # Without wake words (older firmware, model failed) it stays unavailable.
-        self.assertTrue(switch.apply_status(json.dumps({"v": 1, "state": "idle"})))
-        self.assertFalse(switch._attr_available)
-        self.assertTrue(switch.apply_status(json.dumps(
-            {"v": 1, "state": "idle", "wake_words": [], "active_wake_words": []})))
-        self.assertFalse(switch._attr_available)
-        self.assertTrue(switch.apply_status(json.dumps(
-            {"v": 1, "state": "idle", "wake_words": ["okay_nabu"], "active_wake_words": [],
-             "chosen_wake_words": ["okay_nabu"], "wake_listen": False})))
-        self.assertTrue(switch._attr_available)
-        self.assertFalse(switch._attr_is_on)
-        # Older firmware: listening = an active word.
-        self.assertTrue(switch.apply_status(json.dumps(
-            {"v": 1, "state": "idle", "wake_words": ["okay_nabu"],
-             "active_wake_words": ["okay_nabu"]})))
-        self.assertTrue(switch._attr_is_on)
-        self.assertFalse(switch.apply_status("not json"))
-        self.assertTrue(switch.apply_status(""))
-        self.assertFalse(switch._attr_available)
-
-    async def test_switches_through_the_satellite(self):
-        switch, written = self.make()
-        sent = []
-
-        class Satellite:
-            async def async_set_wake_listen(self, enabled):
-                sent.append(enabled)
-
-        switch.hass = types.SimpleNamespace(data={"tab5_lvgl": {
-            ASSIST.ASSIST_SATELLITES_KEY: {"e1": Satellite()}}})
-        await switch.async_turn_on()
-        await switch.async_turn_off()
-        self.assertEqual(sent, [True, False])
-        self.assertEqual(written, [True, False])
-        switch.hass = types.SimpleNamespace(data={})
-        with self.assertRaises(FakeHomeAssistantError):
-            await switch.async_turn_on()
-
-    def test_created_with_the_microphone_switch(self):
+    def test_only_the_microphone_switch_is_created(self):
         source = (ROOT / "switch.py").read_text(encoding="utf-8")
-        self.assertRegex(source, r"entities\.append\(HomeTilesMicrophoneSwitch\(entry, base_topic\)\)"
-                                 r"\s*entities\.append\(HomeTilesWakeListenSwitch\(entry, base_topic\)\)")
+        self.assertRegex(source, r"entities\.append\(HomeTilesMicrophoneSwitch\(entry, base_topic\)\)")
+        self.assertNotIn("HomeTilesWakeListenSwitch", source)
+        self.assertNotIn("wake_listen", source)

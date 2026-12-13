@@ -323,9 +323,6 @@
       "microphone": {
         "name": "Mikrofon"
       },
-      "wake_listen": {
-        "name": "Lyssna"
-      },
       "display_rotation": {
         "name": "Skärmrotation"
       },

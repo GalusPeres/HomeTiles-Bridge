@@ -323,9 +323,6 @@
       "microphone": {
         "name": "Микрофон"
       },
-      "wake_listen": {
-        "name": "Прослушивание"
-      },
       "display_rotation": {
         "name": "Поворот дисплея"
       },

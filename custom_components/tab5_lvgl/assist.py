@@ -17,8 +17,9 @@ MQTT contract (base = the panel base topic):
   ``{"v": 1, "state": "idle"|"listening"|"wake", "id": "<hex>"}`` plus
   ``"error"`` when the last session failed, and the on-panel wake words:
   ``"wake_words"`` (detectable), ``"active_wake_words"`` (listening for),
-  ``"chosen_wake_words"`` and ``"wake_listen"`` (the listen switch; firmware
-  from v0.9.4, the chosen word stays while listening is off).
+  ``"chosen_wake_words"`` and ``"wake_listen"`` (whether it listens; firmware
+  from v0.9.4, the chosen word stays while listening is off; no switch of its
+  own since Bridge 0.9.11b12, the wake word setting turns it on or off).
 
 On-panel wake word (v1 addendum, microWakeWord models detected on the panel):
 - ``{base}/cmnd/assist`` ``{"v": 1, "op": "wake_words", "active": ["okay_nabu"]}``
@@ -136,10 +137,6 @@ def assist_wake_word_select_unique_id(device_id: str) -> str:
 
 def assist_microphone_switch_unique_id(device_id: str) -> str:
     return f"{device_id}_assist_microphone"
-
-
-def assist_listen_switch_unique_id(device_id: str) -> str:
-    return f"{device_id}_assist_wake_listen"
 
 
 def assist_button_unique_id(device_id: str) -> str:

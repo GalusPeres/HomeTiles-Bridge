@@ -22,7 +22,6 @@ from test_view_navigation import ROOT, load_module
 # Settings of the panel itself: Configuration.
 CONFIG = {
     ("switch", "HomeTilesMicrophoneSwitch"),
-    ("switch", "HomeTilesWakeListenSwitch"),
     ("switch", "HomeTilesLocalCameraSwitch"),
     ("switch", "Tab5RotateSwitch"),
     ("select", "Tab5SleepSelect"),
@@ -126,7 +125,9 @@ class StaleEntityCleanupTest(unittest.TestCase):
         return removed
 
     def test_battery_select_is_removed(self):
-        self.assertEqual(self.cleanup({"audio_input": True}), ["select.panel_sleep_battery"])
+        # The Listening switch goes too: one switch for the microphone (0.9.11b12).
+        self.assertEqual(self.cleanup({"audio_input": True}),
+                         ["select.panel_sleep_battery", "switch.panel_listening"])
 
     def test_microphone_switches_leave_with_the_microphone(self):
         self.assertEqual(self.cleanup({"audio_input": False}),
