@@ -14,7 +14,7 @@ def normalise_capabilities(value: Any) -> dict[str, bool]:
     result = {}
     for key in ("audio_input", "audio_output", "battery_soc", "display_rotation", "display_theme",
                 "legacy_external_temperature", "local_camera", "local_camera_stream", "messages",
-                "screensaver_control", "timers", "view_navigation"):
+                "screensaver_control", "timer_settings", "timers", "view_navigation"):
         if key in value:
             if type(value[key]) is not bool:
                 raise ValueError("invalid_capabilities")
@@ -36,7 +36,7 @@ def supports(data: Mapping[str, Any], capability: str) -> bool:
         return explicit[capability] is True
     if capability in ("view_navigation", "local_camera", "local_camera_stream", "audio_output",
                       "audio_input", "display_theme", "display_rotation", "messages",
-                      "screensaver_control", "timers"):
+                      "screensaver_control", "timer_settings", "timers"):
         # Never inferred: only firmware that announces it can answer requests.
         return False
     # No fixed external channel exists once firmware announces local I/O,
@@ -50,6 +50,16 @@ def supports(data: Mapping[str, Any], capability: str) -> bool:
         # capability announcement exists; current firmware explicitly says false.
         return model in {"", "tab5", "m5stack tab5", "m5stack_tab5"}
     return False
+
+
+def stale_timer_settings(unique_id: str, domain: str, data: Mapping[str, Any]) -> bool:
+    """Home Assistant's Timer sound and Timer volume of a panel that keeps
+    both on its own Audio page (firmware with "timer_settings", user
+    2026-12-13)."""
+    if not supports(data, "timer_settings"):
+        return False
+    return ((domain == "select" and unique_id.endswith("_timer_sound"))
+            or (domain == "number" and unique_id.endswith("_timer_volume")))
 
 
 def stale_internal_sensor(unique_id: str, data: Mapping[str, Any]) -> bool:

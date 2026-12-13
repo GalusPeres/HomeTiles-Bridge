@@ -20,7 +20,9 @@ src/audio/audio_out_contract.h):
       {"v":1,"op":"chime","chime":3,"repeats":2,"volume":75}
           a built-in chime (chime_audio.py id) `repeats` times on every
           media player of the list, at the speaker's volume times "volume"
-          percent. The panel plays its own part itself.
+          percent. The panel plays its own part itself. A timer adds
+          "boost":150 (100..200, user 2026-12-13): louder than the other
+          sounds, at most the speaker's full volume.
       {"v":1,"op":"test","entity":"media_player.living_room","volume":40}
           the Listen button: the test chime once on this media player.
 
@@ -45,6 +47,10 @@ SOUND_LEAF = "sound"
 PROTOCOL_VERSION = 1
 MAX_SPEAKERS = 4
 MAX_REPEATS = 4
+# A timer chime's boost on the speakers' volume (firmware audio_out
+# kNoBoost..kMaxBoost).
+MIN_BOOST = 100
+MAX_BOOST = 200
 MAX_PAYLOAD_BYTES = 1024
 # The Listen button's sound: marimba (firmware audio_out::kTestChime).
 TEST_CHIME = 3
@@ -200,10 +206,12 @@ def parse_request(payload: Any) -> Optional[dict[str, Any]]:
         repeats = payload.get("repeats")
         volume = _percent(payload.get("volume"))
         role = payload.get("role", "notify")
+        boost = payload.get("boost", MIN_BOOST)
         if (type(chime) is not int or not 0 <= chime < CHIME_COUNT or type(repeats) is not int
-                or not 1 <= repeats <= MAX_REPEATS or volume is None or role not in CHIME_ROLES):
+                or not 1 <= repeats <= MAX_REPEATS or volume is None or role not in CHIME_ROLES
+                or type(boost) is not int or not MIN_BOOST <= boost <= MAX_BOOST):
             return None
-        return {"op": op, "chime": chime, "repeats": repeats, "volume": volume, "role": role}
+        return {"op": op, "chime": chime, "repeats": repeats, "volume": volume, "role": role, "boost": boost}
     if op == "duck_test":
         return {"op": op}
     if op == "test":
@@ -247,10 +255,13 @@ def stored_speakers(data: Any) -> Optional[SoundTargets]:
     return request["targets"]
 
 
-def chime_level(speaker_volume: int, sound_volume: int) -> int:
+def chime_level(speaker_volume: int, sound_volume: int, boost: int = MIN_BOOST) -> int:
     """A chime's level on a media player in percent: the speaker's volume
-    times the sound's own (the message or timer volume)."""
-    return round(max(0, min(100, speaker_volume)) * max(0, min(100, sound_volume)) / 100.0)
+    times the sound's own (the message or timer volume) times a timer's
+    boost, at most full volume."""
+    boost = max(MIN_BOOST, min(MAX_BOOST, boost))
+    level = max(0, min(100, speaker_volume)) * max(0, min(100, sound_volume)) * boost / 10000.0
+    return min(100, round(level))
 
 
 def speaker_level(speaker_volume: int) -> int:

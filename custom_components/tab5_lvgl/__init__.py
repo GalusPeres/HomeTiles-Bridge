@@ -276,6 +276,7 @@ from .capabilities import (
   stale_assist,
   stale_display_controls,
   stale_internal_sensor,
+  stale_timer_settings,
   stale_local_camera,
   stale_messages,
   stale_speaker,
@@ -1339,6 +1340,11 @@ def _remove_stale_local_io_entities(hass: HomeAssistant, entry: ConfigEntry) -> 
           and stale_display_controls(unique_id, entity.domain, merged)):
       # The theme and rotation selects follow the panel's announcement; the
       # old 180 degree switch goes once the panel offers its rotation steps.
+      stale.append(entity.entity_id)
+    elif (entity.domain in ("select", "number")
+          and stale_timer_settings(unique_id, entity.domain, merged)):
+      # The panel keeps the timer's sound and volume on its Audio page (user
+      # 2026-12-13): Home Assistant's Timer sound and Timer volume go.
       stale.append(entity.entity_id)
     elif entity.domain == "select" and unique_id.endswith("_sleep_battery"):
       # Auto-sleep on battery was a leftover: no panel has a battery sleep
@@ -3734,7 +3740,7 @@ class Tab5Bridge:
       await self.async_duck_for(chime_seconds(request["chime"], request["repeats"]))
       for speaker in self.sound_targets.with_role(CHIME_SWITCH[request["role"]]):
         await self.async_play_on_speaker(
-          speaker.entity, path, chime_level(speaker.volume, request["volume"]))
+          speaker.entity, path, chime_level(speaker.volume, request["volume"], request["boost"]))
       return
     if request["op"] == "duck_test":
       # The lowering's Test button: down while the test chime plays on the

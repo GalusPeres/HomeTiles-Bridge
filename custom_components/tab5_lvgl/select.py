@@ -72,11 +72,15 @@ async def async_setup_entry(
             f"{entry_device_id(entry)}_home_after", "home_after", "mdi:home-clock-outline"))
     if supports(capabilities, "view_navigation"):
         entities.append(HomeTilesViewSelect(entry, base_topic))
+    # The Timer sound, unless the panel keeps it on its Audio page (user
+    # 2026-12-13, firmware "timer_settings").
+    timer_sound = not supports(capabilities, "timer_settings")
     if supports(capabilities, "audio_input"):
         entities.append(HomeTilesWakeWordSelect(entry, base_topic))
-        entities.append(HomeTilesTimerSoundSelect(hass, entry))
+        if timer_sound:
+            entities.append(HomeTilesTimerSoundSelect(hass, entry))
         entities.extend(_assist_selects(hass, entry))
-    elif supports(capabilities, "timers"):
+    elif supports(capabilities, "timers") and timer_sound:
         # A panel without a microphone keeps timers too (timer_host.py).
         entities.append(HomeTilesTimerSoundSelect(hass, entry))
     if supports(capabilities, "display_theme"):

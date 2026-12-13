@@ -105,6 +105,20 @@ class ContractTest(unittest.TestCase):
                              {"op": op, "id": TIMER_ID})
         self.assertEqual(parse(json.dumps({"v": 1, "op": "add", "id": TIMER_ID, "seconds": 60})),
                          {"op": "add", "id": TIMER_ID, "seconds": 60})
+        # A panel that keeps its Timer settings (user 2026-12-13): the exact
+        # requests of the firmware's contract test.
+        self.assertEqual(parse('{"v":1,"op":"play_sound","id":"A1","file":"gong.mp3","boost":150}'),
+                         {"op": "play_sound", "id": "A1", "file": "gong.mp3", "boost": 150})
+        self.assertEqual(parse('{"v":1,"op":"play_sound","id":"listen","file":"Say \\"hi\\".wav","boost":200}'),
+                         {"op": "play_sound", "id": "listen", "file": 'Say "hi".wav', "boost": 200})
+        self.assertEqual(parse('{"v":1,"op":"files"}'), {"op": "files"})
+        for bad in ('{"v":1,"op":"play_sound","id":"A1","file":"../gong.mp3","boost":150}',
+                    '{"v":1,"op":"play_sound","id":"A1","file":"gong.mp3","boost":99}',
+                    '{"v":1,"op":"play_sound","id":"A1","file":"gong.mp3","boost":201}',
+                    '{"v":1,"op":"play_sound","id":"A1","file":"gong.mp3"}',
+                    '{"v":1,"op":"play_sound","id":"A1","boost":150}',
+                    '{"v":1,"op":"play_sound","id":"A1","file":"gong.txt","boost":150}'):
+            self.assertIsNone(parse(bad), bad)
         for bad in ('{"v":2,"op":"start","seconds":300}', '{"v":1,"op":"start","seconds":0}',
                     '{"v":1,"op":"start","seconds":86401}', '{"v":1,"op":"start","seconds":true}',
                     '{"v":1,"op":"start","seconds":1.5}', '{"v":1,"op":"start","seconds":5,"name":3}',
@@ -127,6 +141,34 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(TIMERS.panel_sound("alarm.mp3"), "bridge")
         self.assertEqual(TIMERS.panel_sound(None), "rising_three")
         self.assertEqual(TIMERS.panel_sound("../x.mp3"), "rising_three")
+
+    def test_home_assistant_timer_settings_leave_with_new_firmware(self):
+        # The panel keeps the Timer sound and volume (user 2026-12-13): Home
+        # Assistant's two entities go; older firmware keeps them.
+        caps = load_module("capabilities")
+        new = {"capabilities": caps.normalise_capabilities({"timers": True, "timer_settings": True})}
+        old = {"capabilities": caps.normalise_capabilities({"timers": True})}
+        self.assertFalse(caps.supports({"capabilities": {}}, "timer_settings"), "never inferred")
+        self.assertTrue(caps.stale_timer_settings("mac_timer_sound", "select", new))
+        self.assertTrue(caps.stale_timer_settings("mac_timer_volume", "number", new))
+        self.assertFalse(caps.stale_timer_settings("mac_timer_sound", "select", old))
+        self.assertFalse(caps.stale_timer_settings("mac_timer_volume", "number", old))
+        self.assertFalse(caps.stale_timer_settings("mac_wake_word", "select", new))
+        self.assertFalse(caps.stale_timer_settings("mac_timer_sound", "number", new))
+
+    def test_files_command_fits_the_panel(self):
+        self.assertEqual(TIMERS.build_files_command(["gong.mp3", "A.wav"]),
+                         '{"v":1,"op":"timer_files","files":["gong.mp3","A.wav"]}')
+        # At most 16 names of at most 64 UTF-8 bytes, as the panel holds them.
+        names = [f"s{i}.mp3" for i in range(20)] + ["\u00f6" * 31 + ".mp3", "a" * 61 + ".mp3"]
+        self.assertEqual(TIMERS.panel_file_names(names), names[:16])
+        self.assertEqual(TIMERS.panel_file_names(["\u00f6" * 31 + ".mp3", "a" * 60 + ".mp3"]), ["a" * 60 + ".mp3"])
+        # Within the panel's command size.
+        long_names = [("\u0436" * 28 + f"{i:02d}.mp3") for i in range(16)]
+        command = TIMERS.build_files_command(long_names)
+        self.assertLessEqual(len(command.encode("utf-8")), TIMERS.MAX_COMMAND_BYTES)
+        self.assertEqual(json.loads(command)["files"], long_names[:len(json.loads(command)["files"])])
+        self.assertEqual(json.loads(TIMERS.build_files_command([]))["files"], [])
 
     def test_sound_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -253,9 +295,10 @@ class SatelliteTimersTest(unittest.IsolatedAsyncioTestCase):
             return "tcp://192.168.1.2:8141/token"
         self.bridge.async_create_audio_stream = create_stream
 
-    async def start(self, sound=None):
+    async def start(self, sound=None, capabilities=None):
         result = []
-        await self.satellite_module.async_setup_entry(None, entry({"audio_input": True}), result.extend)
+        await self.satellite_module.async_setup_entry(
+            None, entry(capabilities or {"audio_input": True}), result.extend)
         [satellite] = result
         hass = FakeHass(self.bridge)
         hass.data["intent.timer"] = self.manager
@@ -292,7 +335,8 @@ class SatelliteTimersTest(unittest.IsolatedAsyncioTestCase):
         await self.deliver(f"{BASE}/stat/assist_timer", json.dumps(payload))
 
     def timer_ops(self):
-        return [c for c in self.bridge.assist if c["op"] in ("timers", "timer_done", "timer_sound")]
+        return [c for c in self.bridge.assist
+                if c["op"] in ("timers", "timer_done", "timer_sound", "timer_files")]
 
     async def test_registers_and_unregisters(self):
         satellite = await self.start()
@@ -464,6 +508,40 @@ class SatelliteTimersTest(unittest.IsolatedAsyncioTestCase):
         await settle()
         self.assertTrue(task.cancelled())
         self.assertEqual(self.timer_ops(), [])
+
+    async def test_panel_keeps_its_timer_settings(self):
+        # Firmware with "timer_settings" (user 2026-12-13): the own sounds
+        # instead of the Timer sound and Timer volume.
+        satellite = await self.start(sound="alarm.mp3",
+                                     capabilities={"audio_input": True, "timer_settings": True})
+        self.sound_file("gong.mp3")
+        self.sound_file("notes.txt")
+        await self.connect()
+        self.assertEqual([c["op"] for c in self.timer_ops()], ["timer_files", "timers"])
+        self.assertEqual(self.timer_ops()[0]["files"], ["gong.mp3"])
+        # The Audio page opened: the list again, a new file in it.
+        self.sound_file("Glocke.wav")
+        await self.request({"v": 1, "op": "files"})
+        self.assertEqual(self.timer_ops()[-1], {"v": 1, "op": "timer_files", "files": ["Glocke.wav", "gong.mp3"]})
+        # The panel names its file and boost: that file plays, not the select's.
+        played = []
+
+        async def play_on_speaker(entity, path, level):
+            played.append((entity, path, level))
+        self.bridge.async_play_on_speaker = play_on_speaker
+        # The Bridge package's own class (timer_host checks the type).
+        sound_targets_class = type(satellite)._sound_targets.__globals__["SoundTargets"]
+        kitchen = types.SimpleNamespace(entity="media_player.kitchen", volume=40, notify=True)
+        self.bridge.sound_targets = sound_targets_class(panel=False, speakers=(kitchen,), announced=True)
+        await self.request({"v": 1, "op": "play_sound", "id": "listen", "file": "gong.mp3", "boost": 150})
+        self.assertEqual(played, [("media_player.kitchen", "/api/tab5_lvgl/sound/gong.mp3", 60)])
+        # Older firmware without a file: the select's sound at the Timer volume.
+        played.clear()
+        path = self.sound_file("alarm.mp3")
+        await self.request({"v": 1, "op": "play_sound", "id": TIMER_ID})
+        self.assertEqual(played, [("media_player.kitchen", "/api/tab5_lvgl/sound/alarm.mp3", 24)])
+        self.assertTrue(os.path.exists(path))
+        await satellite.async_will_remove_from_hass()
 
     async def test_built_in_sound_never_streams(self):
         satellite = await self.start(sound="marimba")

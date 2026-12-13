@@ -12,9 +12,19 @@ Contract v1, the firmware's src/audio/voice_timer_contract.h:
           "active":true,"name":"Pasta"},...]}   on every change and connect
       {"v":1,"op":"timer_done","id":..,"total":600,"name":"Pasta"}
       {"v":1,"op":"timer_sound","sound":"rising_three","volume":60}
+          panels without "timer_settings": Home Assistant's Timer sound
+          and Timer volume
+      {"v":1,"op":"timer_files","files":["gong.mp3",...]}
+          panels with "timer_settings" (firmware's Audio page keeps the
+          timer's sound and volume, user 2026-12-13): the user's own sounds,
+          on every connect and after a "files" request
   {base}/stat/assist_timer   panel -> Bridge, not retained:
       {"v":1,"op":"start","seconds":300[,"name":"Pasta"]}
       {"v":1,"op":"pause"|"resume"|"cancel"|"speak"|"play_sound","id":..}
+      {"v":1,"op":"play_sound","id":..,"file":"gong.mp3","boost":150}
+          the panel's own choice at the speakers' volume times "boost"
+          percent (100..200); without "file" the Timer sound select's
+      {"v":1,"op":"files"}
       {"v":1,"op":"add","id":..,"seconds":60}
 
 The panel reads the keys with a small scanner: "op" comes before the list,
@@ -59,9 +69,18 @@ TIMER_SOUNDS_KEY = "timer_sounds"
 TIMER_VOLUMES_KEY = "timer_volumes"
 # Timer volume in percent: its own level, apart from the media volume.
 DEFAULT_VOLUME = 60
+# A panel's own timer volume (firmware "timer_settings"): a boost on each
+# speaker's volume in percent.
+MIN_BOOST = 100
+MAX_BOOST = 200
+# The own sounds a panel lists (its voice_timer::kMaxFiles, kFileBytes - 1)
+# and the command's room on the sealed channel (its kMaxPayloadBytes).
+MAX_PANEL_FILES = 16
+MAX_PANEL_FILE_BYTES = 64
+MAX_COMMAND_BYTES = 2048
 
 _ID_CHARS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
-_ACTIONS = frozenset({"pause", "resume", "cancel", "speak", "play_sound"})
+_ACTIONS = frozenset({"pause", "resume", "cancel", "speak"})
 
 # What Home Assistant says once the panel rang: (named, unnamed), by language.
 _DONE_PHRASES = {
@@ -167,6 +186,24 @@ def build_done_command(timer: Any) -> str:
     return _encode(payload)
 
 
+def panel_file_names(files: list[str]) -> list[str]:
+    """The own sounds a panel can hold: at most MAX_PANEL_FILES names of at
+    most MAX_PANEL_FILE_BYTES UTF-8 bytes each."""
+    names = [name for name in files
+             if valid_sound_file_name(name) and len(name.encode("utf-8")) <= MAX_PANEL_FILE_BYTES]
+    return names[:MAX_PANEL_FILES]
+
+
+def build_files_command(files: list[str]) -> str:
+    """The panel's list of own sounds, cut to fit its command size."""
+    names = panel_file_names(files)
+    while True:
+        payload = _encode({"v": TIMER_PROTOCOL_VERSION, "op": "timer_files", "files": names})
+        if len(payload.encode("utf-8")) <= MAX_COMMAND_BYTES or not names:
+            return payload
+        names = names[:-1]
+
+
 def build_sound_command(sound: str, volume: Any = DEFAULT_VOLUME) -> str:
     if sound not in PANEL_SOUNDS:
         raise ValueError("invalid_timer_sound")
@@ -193,6 +230,8 @@ def parse_request(payload: Any) -> dict[str, Any] | None:
     seconds = data.get("seconds")
     valid_seconds = (isinstance(seconds, int) and not isinstance(seconds, bool)
                      and 0 < seconds <= MAX_SECONDS)
+    if op == "files":
+        return {"op": op}
     if op == "start":
         if not valid_seconds:
             return None
@@ -205,6 +244,17 @@ def parse_request(payload: Any) -> dict[str, Any] | None:
         return None
     if op == "add":
         return {"op": op, "id": timer_id, "seconds": seconds} if valid_seconds else None
+    if op == "play_sound":
+        # A panel that keeps its own Timer settings names the file and the
+        # boost; older firmware sends neither.
+        file = data.get("file")
+        boost = data.get("boost")
+        if file is None and boost is None:
+            return {"op": op, "id": timer_id}
+        if (not valid_sound_file_name(file) or type(boost) is not int
+                or not MIN_BOOST <= boost <= MAX_BOOST):
+            return None
+        return {"op": op, "id": timer_id, "file": file, "boost": boost}
     if op in _ACTIONS:
         return {"op": op, "id": timer_id}
     return None

@@ -32,6 +32,15 @@ FIRMWARE = ROOT.parents[2] / "HomeTiles"
 
 
 class SoundRequestTest(unittest.TestCase):
+    def test_a_timer_chime_carries_its_boost(self):
+        # The exact request of the firmware's audio_out contract test.
+        self.assertEqual(
+            TARGETS.parse_request('{"v":1,"op":"chime","chime":1,"repeats":2,"volume":100,"role":"notify","boost":150}'),
+            {"op": "chime", "chime": 1, "repeats": 2, "volume": 100, "role": "notify", "boost": 150})
+        for boost in ("99", "201", "1.5", '"150"', "true"):
+            self.assertIsNone(TARGETS.parse_request(
+                '{"v":1,"op":"chime","chime":1,"repeats":2,"volume":100,"role":"notify","boost":%s}' % boost), boost)
+
     def test_the_firmware_requests_parse(self):
         # The exact requests of the firmware's audio_out contract test.
         speakers = TARGETS.parse_request(
@@ -48,7 +57,7 @@ class SoundRequestTest(unittest.TestCase):
         self.assertFalse(silent["targets"].panel)
         # A panel without the switches: a chime for the message speakers.
         self.assertEqual(TARGETS.parse_request('{"v":1,"op":"chime","chime":3,"repeats":2,"volume":75}'),
-                         {"op": "chime", "chime": 3, "repeats": 2, "volume": 75, "role": "notify"})
+                         {"op": "chime", "chime": 3, "repeats": 2, "volume": 75, "role": "notify", "boost": 100})
         self.assertEqual(TARGETS.parse_request(
             '{"v":1,"op":"test","entity":"media_player.living_room","volume":40}'),
             {"op": "test", "entity": "media_player.living_room", "volume": 40})
@@ -77,7 +86,7 @@ class SoundRequestTest(unittest.TestCase):
         self.assertEqual(len(old["targets"].with_role("lower")), 1)
         self.assertEqual(TARGETS.parse_request(
             '{"v":1,"op":"chime","chime":0,"repeats":1,"volume":100,"role":"assist"}'),
-            {"op": "chime", "chime": 0, "repeats": 1, "volume": 100, "role": "assist"})
+            {"op": "chime", "chime": 0, "repeats": 1, "volume": 100, "role": "assist", "boost": 100})
         self.assertEqual(TARGETS.parse_request('{"v":1,"op":"duck_test"}'), {"op": "duck_test"})
         for payload in ('{"v":1,"op":"chime","chime":0,"repeats":1,"volume":100,"role":"lower"}',
                         '{"v":1,"op":"speakers","panel":true,"panel_notify":1,"speakers":[]}',
@@ -162,6 +171,13 @@ class SoundRequestTest(unittest.TestCase):
         # played at Sonos' own clip level in v0.9.11b1 (user 2026-12-12).
         self.assertEqual(TARGETS.chime_level(40, 75), 30)
         self.assertEqual(TARGETS.chime_level(150, 50), 50)
+        # A timer's boost (user 2026-12-13): louder than the other sounds, at
+        # most the speaker's full volume, never quieter.
+        self.assertEqual(TARGETS.chime_level(25, 100, 150), 38)
+        self.assertEqual(TARGETS.chime_level(40, 100, 200), 80)
+        self.assertEqual(TARGETS.chime_level(75, 100, 150), 100)
+        self.assertEqual(TARGETS.chime_level(40, 100, 50), 40)
+        self.assertEqual(TARGETS.chime_level(40, 100, 300), 80)
         self.assertEqual(TARGETS.speaker_level(40), 40)
         self.assertEqual(TARGETS.play_media_data("media_player.x", "http://h/a.wav", 30, True), {
             "entity_id": "media_player.x", "media_content_id": "http://h/a.wav", "media_content_type": "music",
@@ -294,7 +310,7 @@ class SoundWiringTest(unittest.TestCase):
         self.assertIn("request.released(self.panel_may_play_on)", apply)
         self.assertIn("_LOGGER.warning(", apply)
         self.assertIn("self._sound_limiter.allow(monotonic())", handler)
-        self.assertIn("chime_level(speaker.volume, request[\"volume\"])", handler)
+        self.assertIn("chime_level(speaker.volume, request[\"volume\"], request[\"boost\"])", handler)
         self.assertIn("if self.sound_targets.volume_of(entity) is None and not self.panel_may_play_on(entity):",
                       handler)
         play = source[source.index("async def async_play_on_speaker"):source.index("async def async_duck_speakers")]
@@ -339,7 +355,10 @@ class SoundWiringTest(unittest.TestCase):
         self.assertIn("self._arm_tts_timer(request_id, seconds + ANSWER_START_S)", finish)
         timers = self.read("timer_host.py")
         sound = timers[timers.index("async def _async_play_timer_sound"):timers.index("def _bridge(self)")]
-        self.assertIn("own_sound_path(option), chime_level(target.volume, self.timer_volume())", sound)
+        # The panel's own choice at its boost; older firmware at the Timer volume.
+        self.assertIn("level = (chime_level(target.volume, 100, boost) if boost is not None\n"
+                      "                             else chime_level(target.volume, self.timer_volume()))", sound)
+        self.assertIn("await bridge.async_play_on_speaker(target.entity, own_sound_path(option), level)", sound)
         self.assertIn('playing = targets.with_role("notify")', sound)
         self.assertLess(sound.index("if not targets.panel:"), sound.index("create_stream ="))
 
@@ -357,9 +376,9 @@ class SoundWiringTest(unittest.TestCase):
         platforms = source[source.index("def entry_platforms"):source.index("def _remove_stale_local_io_entities")]
         self.assertIn('elif supports(merged_capabilities_data(entry), "timers"):\n    # A panel without a microphone keeps '
                       'timers too: its Timer volume.\n    platforms.append("number")', platforms)
-        self.assertIn('elif supports(capabilities, "timers"):', self.read("select.py"))
-        self.assertIn('if supports(capabilities, "audio_input") or supports(capabilities, "timers"):',
-                      self.read("number.py"))
+        self.assertIn('elif supports(capabilities, "timers") and timer_sound:', self.read("select.py"))
+        self.assertIn('if ((supports(capabilities, "audio_input") or supports(capabilities, "timers"))\n'
+                      '            and not supports(capabilities, "timer_settings")):', self.read("number.py"))
         for name in ("timer_sound_select.py", "timer_volume_number.py"):
             self.assertIn("target = timer_target(self.hass, self._entry_id)", self.read(name), name)
         host = self.read("timer_host.py")

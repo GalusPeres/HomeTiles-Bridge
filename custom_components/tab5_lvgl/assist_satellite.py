@@ -145,6 +145,8 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         self._tts_timer: asyncio.TimerHandle | None = None
         # The panel's speaker takes Bridge-decoded clips (its retained status).
         self._speaker_streams = False
+        # The panel keeps the timer's sound and volume itself (timer_host.py).
+        self._timer_settings = supports(merged_capabilities_data(entry), "timer_settings")
         self._warnings = RateLimitedWarnings(_WARNING_INTERVAL_S)
         self._subscriptions = []
         self._attr_available = True

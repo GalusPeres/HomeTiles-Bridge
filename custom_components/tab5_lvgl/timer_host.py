@@ -8,6 +8,11 @@ on the speakers of the panel's Audio page (sound_targets.py). The Assist
 satellite uses it (assist_satellite.py). A panel without a microphone (the
 ESP32-S3 boards) has no satellite: firmware that announces the "timers"
 capability gets a PanelTimerHost instead (user 2026-12-12).
+
+Firmware that announces "timer_settings" keeps the timer's sound and volume
+on its own Audio page (user 2026-12-13): it gets the list of the user's own
+sounds instead of the Timer sound and Timer volume, and names the file and
+its boost when it asks to play one.
 """
 
 from __future__ import annotations
@@ -23,6 +28,7 @@ from . import link_mqtt as mqtt
 from . import speaker
 from . import voice_timers
 from .assist import async_publish_assist_command
+from .capabilities import merged_capabilities_data, supports
 from .command_channel import entry_pairing_key
 from .const import DOMAIN
 from .device_helpers import state_topic
@@ -95,12 +101,24 @@ class PanelTimersMixin:
         volumes = self.hass.data.get(DOMAIN, {}).get(voice_timers.TIMER_VOLUMES_KEY, {})
         return voice_timers.clamp_volume(volumes.get(self._entry_id, voice_timers.DEFAULT_VOLUME))
 
+    def _panel_keeps_timer_settings(self) -> bool:
+        return getattr(self, "_timer_settings", False) is True
+
     async def async_send_timer_sound(self) -> bool:
-        """The finished-timer sound and volume (Timer sound, Timer volume)."""
-        if self._panel_online is not True:
-            return False  # Sent on the next connect.
+        """The finished-timer sound and volume (Timer sound, Timer volume),
+        for firmware without its own Timer settings."""
+        if self._panel_online is not True or self._panel_keeps_timer_settings():
+            return False  # Sent on the next connect; or kept by the panel.
         return await self._async_send_timer_command(voice_timers.build_sound_command(
             voice_timers.panel_sound(self.timer_sound_option()), self.timer_volume()))
+
+    async def async_send_timer_files(self) -> bool:
+        """The user's own sounds for a panel that keeps its Timer settings."""
+        if self._panel_online is not True or not self._panel_keeps_timer_settings():
+            return False
+        directory = self.hass.config.path(*voice_timers.SOUNDS_DIR)
+        files = await self.hass.async_add_executor_job(voice_timers.list_sound_files, directory)
+        return await self._async_send_timer_command(voice_timers.build_files_command(files))
 
     async def _async_send_timers(self) -> bool:
         if self._panel_online is not True:
@@ -121,7 +139,10 @@ class PanelTimersMixin:
         await asyncio.sleep(self._timer_connect_delay_s())
         if self._panel_online is not True:
             return
-        await self.async_send_timer_sound()
+        if self._panel_keeps_timer_settings():
+            await self.async_send_timer_files()
+        else:
+            await self.async_send_timer_sound()
         await self._async_send_timers()
 
     async def _async_send_timer_command(self, payload: str) -> bool:
@@ -138,6 +159,9 @@ class PanelTimersMixin:
         op = request["op"]
         manager = self._timer_manager()
         try:
+            if op == "files":
+                await self.async_send_timer_files()
+                return
             if op == "start":
                 if manager is None or self._timer_device_id is None:
                     raise HomeAssistantError("timers unavailable")
@@ -149,7 +173,7 @@ class PanelTimersMixin:
                 await self._async_speak_timer_done(timer_id)
                 return
             if op == "play_sound":
-                await self._async_play_timer_sound()
+                await self._async_play_timer_sound(request.get("file"), request.get("boost"))
                 return
             # Only this panel's own timers.
             if manager is None or not self._timers.owns(timer_id):
@@ -169,12 +193,17 @@ class PanelTimersMixin:
                 _LOGGER.warning("HomeTiles timer request %s on %s failed: %s",
                                 op, self._base, err)
 
-    async def _async_play_timer_sound(self) -> None:
+    async def _async_play_timer_sound(self, file: str | None = None, boost: int | None = None) -> None:
         """The user's own sound file, decoded by the Bridge for the panel and
-        fetched by the media players of the panel's Audio page."""
-        option = self.timer_sound_option()
-        if voice_timers.panel_sound(option) != voice_timers.SOUND_BRIDGE:
-            return
+        fetched by the media players of the panel's Audio page: the one the
+        panel names at its boost, else the Timer sound select's at the Timer
+        volume (older firmware)."""
+        if file is not None:
+            option = file
+        else:
+            option = self.timer_sound_option()
+            if voice_timers.panel_sound(option) != voice_timers.SOUND_BRIDGE:
+                return
         bridge = self._bridge()
         targets = self._sound_targets()
         playing = targets.with_role("notify")
@@ -182,8 +211,9 @@ class PanelTimersMixin:
             path = self.hass.config.path(*voice_timers.SOUNDS_DIR, option)
             if await self.hass.async_add_executor_job(voice_timers.sound_file_usable, path):
                 for target in playing:
-                    await bridge.async_play_on_speaker(
-                        target.entity, own_sound_path(option), chime_level(target.volume, self.timer_volume()))
+                    level = (chime_level(target.volume, 100, boost) if boost is not None
+                             else chime_level(target.volume, self.timer_volume()))
+                    await bridge.async_play_on_speaker(target.entity, own_sound_path(option), level)
         if not targets.panel:
             return
         create_stream = getattr(bridge, "async_create_audio_stream", None)
@@ -243,6 +273,8 @@ class PanelTimerHost(PanelTimersMixin):
         self._timer_connect_task: asyncio.Task | None = None
         self._device_id = device_id
         self._subscriptions: list = []
+        # The panel keeps the timer's sound and volume itself.
+        self._timer_settings = supports(merged_capabilities_data(entry), "timer_settings")
 
     def _timer_device(self) -> str | None:
         return self._device_id
