@@ -315,6 +315,7 @@ from .chime_audio import wav_seconds as chime_seconds
 from .assist import assist_command_topic
 from .panel_messages import messages_command_topic
 from .sound_targets import (
+  CHIME_SWITCH,
   DUCK_MAX_S,
   TEST_CHIME,
   RequestLimiter,
@@ -3689,7 +3690,7 @@ class Tab5Bridge:
       # down for its length (the panel plays its own part itself).
       path = chime_path(request["chime"], request["repeats"])
       await self.async_duck_for(chime_seconds(request["chime"], request["repeats"]))
-      for speaker in self.sound_targets.with_role(request["role"]):
+      for speaker in self.sound_targets.with_role(CHIME_SWITCH[request["role"]]):
         await self.async_play_on_speaker(
           speaker.entity, path, chime_level(speaker.volume, request["volume"]))
       return

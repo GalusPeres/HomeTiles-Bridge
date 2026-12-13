@@ -85,6 +85,33 @@ class SoundRequestTest(unittest.TestCase):
                         '"lower":"yes"}]}'):
             self.assertIsNone(TARGETS.parse_request(payload), payload)
 
+    def test_the_wake_switch(self):
+        # The firmware's audio_out contract test, word for word (user
+        # 2026-12-13: four switches, the wake word's sound on its own).
+        request = TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":true,"panel_notify":true,"panel_assist":false,"panel_lower":true,'
+            '"panel_wake":false,"duck":30,"speakers":[{"entity":"media_player.living_room","volume":40,"notify":true,'
+            '"assist":true,"lower":true,"wake":true},{"entity":"media_player.kitchen","volume":100,"notify":false,'
+            '"assist":true,"lower":false,"wake":false}]}')
+        targets = request["targets"]
+        self.assertEqual((targets.panel_assist, targets.panel_wake), (False, False))
+        self.assertEqual([s.entity for s in targets.with_role("wake")], ["media_player.living_room"])
+        self.assertEqual([s.entity for s in targets.with_role("assist")],
+                         ["media_player.living_room", "media_player.kitchen"])
+        # The wake chime ("assist" on the wire) plays on the wake switch.
+        self.assertEqual(TARGETS.CHIME_SWITCH, {"notify": "notify", "assist": "wake"})
+        # Three switches (b821/b822): the wake sound follows Assist.
+        three = TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":true,"panel_notify":true,"panel_assist":false,"panel_lower":false,'
+            '"duck":30,"speakers":[{"entity":"media_player.tv","volume":25,"notify":false,"assist":false,'
+            '"lower":true},{"entity":"media_player.k","volume":40,"notify":false,"assist":true,"lower":false}]}')
+        self.assertEqual(three["targets"].panel_wake, False)
+        self.assertEqual([s.entity for s in three["targets"].with_role("wake")], ["media_player.k"])
+        self.assertIsNone(TARGETS.parse_request(
+            '{"v":1,"op":"speakers","panel":true,"speakers":[{"entity":"media_player.a","volume":4,"wake":1}]}'))
+        source = (ROOT / "__init__.py").read_text(encoding="utf-8")
+        self.assertIn('self.sound_targets.with_role(CHIME_SWITCH[request["role"]])', source)
+
     def test_released_speakers_keep_the_rest_of_the_list(self):
         # v0.9.11b7 rebuilt the list from the released speakers alone: the
         # music's percent fell back to 100 and Assist never lowered it.
@@ -279,7 +306,7 @@ class SoundWiringTest(unittest.TestCase):
         # lowering ones for its length; the lowering's Test does the same with
         # the test chime.
         self.assertIn('await self.async_duck_for(chime_seconds(request["chime"], request["repeats"]))', handler)
-        self.assertIn('for speaker in self.sound_targets.with_role(request["role"]):', handler)
+        self.assertIn('for speaker in self.sound_targets.with_role(CHIME_SWITCH[request["role"]]):', handler)
         self.assertIn('if request["op"] == "duck_test":', handler)
         self.assertIn("await self.async_duck_for(chime_seconds(TEST_CHIME, 1))", handler)
         # Lowered while anything holds it: a sound, Assist; back only once

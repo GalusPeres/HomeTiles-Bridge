@@ -70,12 +70,14 @@ def valid_entity(entity: Any) -> bool:
 class Speaker:
     entity: str
     volume: int  # percent
-    # The Audio page's three switches (user 2026-12-12): message and timer
-    # sounds, Assist (the wake word's sound and the answers), lowering while
-    # those play or Assist listens. A panel without them sends none: on.
+    # The Audio page's switches (user 2026-12-12; the fourth 2026-12-13):
+    # message and timer sounds, Assist's answers, lowering while those play
+    # or Assist listens, and the wake word's sound. A panel without them
+    # sends none: on; without the wake switch it follows Assist.
     notify: bool = True
     assist: bool = True
     lower: bool = True
+    wake: bool = True
 
 
 @dataclass
@@ -91,12 +93,15 @@ class SoundTargets:
     # sound plays or Assist runs.
     duck: int = 100
     # The panel's own speaker plays Assist's answers; its own music is
-    # lowered too.
+    # lowered too; it plays the wake word's sound (the panel plays that
+    # itself, this is the panel's choice as it sent it).
     panel_assist: bool = True
     panel_lower: bool = False
+    panel_wake: bool = True
 
     def with_role(self, role: str) -> tuple[Speaker, ...]:
-        """The media players with this switch on (notify, assist, lower)."""
+        """The media players with this switch on (notify, assist, lower,
+        wake)."""
         return tuple(speaker for speaker in self.speakers if getattr(speaker, role))
 
     def volume_of(self, entity: str) -> Optional[int]:
@@ -114,21 +119,27 @@ class SoundTargets:
         return replace(self, speakers=allowed), refused
 
 
-# Which speakers a chime plays on: the message and timer sounds, or Assist's
-# (the wake word's sound).
+# Which speakers a chime plays on: the message and timer sounds, or the
+# wake word's sound ("assist" on the wire since 0.9.11b9; its own switch
+# since the fourth one, user 2026-12-13).
 CHIME_ROLES = ("notify", "assist")
+CHIME_SWITCH = {"notify": "notify", "assist": "wake"}
 
 
-def _roles(item: Mapping[str, Any], prefix: str, default: bool) -> Optional[tuple[bool, bool, bool]]:
-    """(notify, assist, lower) from `prefix`notify/assist/lower; a missing
-    one is `default`, anything but a boolean makes it invalid."""
+def _roles(item: Mapping[str, Any], prefix: str, default: bool) -> Optional[tuple[bool, bool, bool, bool]]:
+    """(notify, assist, lower, wake) from `prefix`notify/assist/lower/wake; a
+    missing one is `default`, a missing wake follows assist (firmware with
+    three switches), anything but a boolean makes it invalid."""
     out = []
     for role in ("notify", "assist", "lower"):
         value = item.get(prefix + role, default)
         if type(value) is not bool:
             return None
         out.append(value)
-    return out[0], out[1], out[2]
+    wake = item.get(prefix + "wake", out[1])
+    if type(wake) is not bool:
+        return None
+    return out[0], out[1], out[2], wake
 
 
 def _percent(value: Any) -> Optional[int]:
@@ -180,10 +191,10 @@ def parse_request(payload: Any) -> Optional[dict[str, Any]]:
         own = _roles(payload, "panel_", panel)
         if own is None:
             return None
-        notify, assist, lower = own
+        notify, assist, lower, wake = own
         if "panel_lower" not in payload:
             lower = False
-        return {"op": op, "targets": SoundTargets(notify, tuple(parsed), True, duck, assist, lower)}
+        return {"op": op, "targets": SoundTargets(notify, tuple(parsed), True, duck, assist, lower, wake)}
     if op == "chime":
         chime = payload.get("chime")
         repeats = payload.get("repeats")
