@@ -882,9 +882,10 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.mqtt.published, [])
         self.assertEqual(satellite.async_get_configuration().active_wake_words, [])
 
-    async def test_choosing_a_word_keeps_the_panels_listening(self):
-        # No Listening switch (user 2026-12-13): the wake word select changes the
-        # word and keeps whether the panel listens, as its status reports it.
+    async def test_choosing_a_word_listens(self):
+        # One Microphone switch (user 2026-12-13): choosing a word always
+        # listens, so a panel whose stored flag was off cannot stay deaf while
+        # the Microphone switch shows on (4B, 2026-12-14).
         satellite = await self.start()
         self.assertFalse(hasattr(satellite, "async_set_wake_listen"))
         await self.deliver(f"{BASE}/stat/assist", json.dumps({
@@ -892,18 +893,33 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
             "active_wake_words": [], "chosen_wake_words": ["alexa"], "wake_listen": False}))
         self.assertFalse(satellite.wake_listen)
         await satellite.async_choose_wake_word("okay_nabu")
-        self.assertEqual(satellite.async_get_configuration().active_wake_words, [])
-        await self.deliver(f"{BASE}/stat/assist", json.dumps({
-            "v": 1, "state": "idle", "wake_words": ["okay_nabu", "alexa"],
-            "active_wake_words": ["okay_nabu"], "chosen_wake_words": ["okay_nabu"],
-            "wake_listen": True}))
+        self.assertTrue(satellite.wake_listen)
+        self.assertEqual(satellite.async_get_configuration().active_wake_words, ["okay_nabu"])
         await satellite.async_choose_wake_word("alexa")
         self.assertEqual(satellite.async_get_configuration().active_wake_words, ["alexa"])
         self.assertEqual(self.assist_commands(), [
-            {"v": 1, "op": "wake_words", "active": ["okay_nabu"], "listen": False},
+            {"v": 1, "op": "wake_words", "active": ["okay_nabu"], "listen": True},
             {"v": 1, "op": "wake_words", "active": ["alexa"], "listen": True}])
         with self.assertRaises(FakeHomeAssistantError):
             await satellite.async_choose_wake_word("hey_jarvis")
+
+    async def test_microphone_on_listens_for_the_chosen_word(self):
+        # Microphone on = the panel listens; the empty list keeps its word.
+        bridge = SealingBridge()
+        satellite = await self.start(bridge=bridge)
+        satellite._paired = True
+        await self.deliver(f"{BASE}/stat/assist", json.dumps({
+            "v": 1, "state": "idle", "wake_words": ["okay_nabu", "alexa"],
+            "active_wake_words": [], "chosen_wake_words": ["alexa"], "wake_listen": False}))
+        await satellite.async_set_microphone(False)
+        self.assertEqual(bridge.assist, [{"v": 1, "op": "mic", "enabled": False}])
+        self.assertFalse(satellite.wake_listen)
+        await satellite.async_set_microphone(True)
+        self.assertEqual(bridge.assist[1:], [
+            {"v": 1, "op": "mic", "enabled": True},
+            {"v": 1, "op": "wake_words", "active": [], "listen": True}])
+        self.assertTrue(satellite.wake_listen)
+        self.assertEqual(satellite.async_get_configuration().active_wake_words, ["alexa"])
 
     async def test_wake_word_starts_a_run_with_its_phrase(self):
         satellite = await self.start()

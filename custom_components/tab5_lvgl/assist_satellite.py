@@ -362,13 +362,19 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         return self._wake_listen
 
     async def async_choose_wake_word(self, word: str) -> None:
-        """The Wake word select: changes the word, not the listen switch."""
+        """The Wake word select: the panel listens for the chosen word.
+
+        One switch for the microphone (user 2026-12-13): with the Listening
+        switch gone, nothing else could turn listening back on, and a panel
+        whose stored flag was off stayed deaf while the Microphone switch
+        showed on (4B, 2026-12-14). Choosing a word therefore always listens.
+        """
         if word not in self._available_wake_words:
             raise HomeAssistantError(f"Unknown wake word: {word}")
-        await self._async_send_wake_words([word], self._wake_listen)
+        await self._async_send_wake_words([word], True)
         self._chosen_wake_words = [word]
-        if self._wake_listen:
-            self._active_wake_words = [word]
+        self._active_wake_words = [word]
+        self._wake_listen = True
         self.async_write_ha_state()
 
     async def _async_send_wake_words(self, words: list[str], listen: bool | None = None) -> None:
@@ -400,6 +406,15 @@ class HomeTilesAssistSatellite(PanelTimersMixin, AssistSatelliteEntity):
         if not sent:
             raise HomeAssistantError(translation_domain=DOMAIN,
                                      translation_key="assist_not_connected")
+        if enabled:
+            # Microphone on = the panel listens for its chosen word (one
+            # switch, user 2026-12-13). An empty list with listen keeps the
+            # panel's chosen word (build_wake_words_command).
+            await self._async_send_wake_words([], True)
+            self._wake_listen = True
+            if self._chosen_wake_words:
+                self._active_wake_words = list(self._chosen_wake_words)
+            self.async_write_ha_state()
 
     # Timers (timer_host.py) ----------------------------------------------
 
