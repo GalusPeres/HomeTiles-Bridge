@@ -116,7 +116,8 @@
       "link_failed": "The panel did not answer or the pairing was cancelled. Pair again on the panel under Settings > System > Security, or add it here once more.",
       "link_rejected": "Rejected. The panel was not added.",
       "link_press_pair": "Press Pair on the panel under Settings > System > Security; it then appears here.",
-      "link_switched": "Done. The panel is now connected directly and encrypted."
+      "link_switched": "Done. The panel is now connected directly and encrypted.",
+      "link_unreachable": "The panel was sent the address {host}:{port} but did not connect to it. Check that the panel can reach this address and TCP port: a firewall between the networks, or Home Assistant in a container that does not publish the port or has another address. Then press Pair on the panel again and add it once more."
     }
   },
   "options": {

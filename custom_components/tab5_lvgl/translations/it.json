@@ -116,7 +116,8 @@
       "link_failed": "Il pannello non ha risposto o l'associazione è stata annullata. Associa di nuovo sul pannello in Settings > System > Security, oppure aggiungilo qui un'altra volta.",
       "link_rejected": "Rifiutato. Il pannello non è stato aggiunto.",
       "link_press_pair": "Premi Pair sul pannello in Settings > System > Security; poi comparirà qui.",
-      "link_switched": "Fatto. Il pannello ora è collegato direttamente e cifrato."
+      "link_switched": "Fatto. Il pannello ora è collegato direttamente e cifrato.",
+      "link_unreachable": "Il pannello ha ricevuto l'indirizzo {host}:{port} ma non si è collegato. Controlla che il pannello raggiunga questo indirizzo e questa porta TCP: un firewall tra le reti, oppure Home Assistant in un container che non pubblica la porta o ha un altro indirizzo. Poi premi di nuovo Associa sul pannello e aggiungilo ancora una volta."
     }
   },
   "options": {

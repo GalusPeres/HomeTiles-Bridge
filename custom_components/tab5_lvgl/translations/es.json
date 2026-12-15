@@ -116,7 +116,8 @@
       "link_failed": "El panel no ha respondido o se ha cancelado el emparejamiento. Vuelve a emparejar en el panel en Settings > System > Security, o añádelo aquí otra vez.",
       "link_rejected": "Rechazado. El panel no se ha añadido.",
       "link_press_pair": "Pulsa Pair en el panel en Settings > System > Security; después aparecerá aquí.",
-      "link_switched": "Hecho. El panel está ahora conectado directamente y cifrado."
+      "link_switched": "Hecho. El panel está ahora conectado directamente y cifrado.",
+      "link_unreachable": "El panel recibió la dirección {host}:{port}, pero no se conectó a ella. Comprueba que el panel alcanza esta dirección y este puerto TCP: un cortafuegos entre las redes, o Home Assistant en un contenedor que no publica el puerto o tiene otra dirección. Después pulsa Emparejar de nuevo en el panel y añádelo otra vez."
     }
   },
   "options": {

@@ -116,7 +116,8 @@
       "link_failed": "L'\u00e9cran n'a pas r\u00e9pondu ou l'appairage a \u00e9t\u00e9 annul\u00e9. Appairez \u00e0 nouveau sur l'\u00e9cran sous Param\u00e8tres > Syst\u00e8me > S\u00e9curit\u00e9, ou ajoutez-le ici une nouvelle fois.",
       "link_rejected": "Refus\u00e9. L'\u00e9cran n'a pas \u00e9t\u00e9 ajout\u00e9.",
       "link_press_pair": "Touchez \u00ab Appairer \u00bb sur l'\u00e9cran sous Param\u00e8tres > Syst\u00e8me > S\u00e9curit\u00e9 ; il appara\u00eet ensuite ici.",
-      "link_switched": "Termin\u00e9. L'\u00e9cran est maintenant connect\u00e9 directement et chiffr\u00e9."
+      "link_switched": "Terminé. L'écran est maintenant connecté directement et chiffré.",
+      "link_unreachable": "L'écran a reçu l'adresse {host}:{port} mais ne s'y est pas connecté. Vérifiez que l'écran peut joindre cette adresse et ce port TCP : un pare-feu entre les réseaux, ou Home Assistant dans un conteneur qui ne publie pas le port ou a une autre adresse. Appuyez ensuite de nouveau sur Appairer sur l'écran et ajoutez-le encore une fois."
     }
   },
   "options": {

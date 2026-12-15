@@ -116,7 +116,8 @@
       "link_failed": "Het paneel antwoordde niet of het koppelen is afgebroken. Koppel opnieuw op het paneel onder Settings > System > Security, of voeg het hier nog een keer toe.",
       "link_rejected": "Geweigerd. Het paneel is niet toegevoegd.",
       "link_press_pair": "Druk op het paneel onder Settings > System > Security op Pair; daarna verschijnt het hier.",
-      "link_switched": "Klaar. Het paneel is nu rechtstreeks en versleuteld verbonden."
+      "link_switched": "Klaar. Het paneel is nu rechtstreeks en versleuteld verbonden.",
+      "link_unreachable": "Het paneel kreeg het adres {host}:{port} maar heeft er geen verbinding mee gemaakt. Controleer of het paneel dit adres en deze TCP-poort kan bereiken: een firewall tussen de netwerken, of Home Assistant in een container die de poort niet doorgeeft of een ander adres heeft. Druk daarna opnieuw op Koppelen op het paneel en voeg het nog een keer toe."
     }
   },
   "options": {

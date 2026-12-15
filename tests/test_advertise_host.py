@@ -45,8 +45,10 @@ class AdvertisedHostTest(unittest.TestCase):
     start = flow.index("def _source_ip_for_target(")
     self.assertIn("override = advertised_host(None, configured)", flow[start:flow.index("\n  try:", start)],
                   "link address and MQTT broker host for the panel")
-    push = flow[flow.index("async def _push_link_to_device("):]
-    self.assertIn("_source_ip_for_target(device_host, advertise_host)", push, "the link address uses the setting")
+    start = flow.index("def _link_host_for_panel(")
+    self.assertIn("_source_ip_for_target(device_host, advertise_host)", flow[start:flow.index("async def _push", start)],
+                  "the link address uses the setting")
+    self.assertIn("host = _link_host_for_panel(hass, device_host, advertise_host)", flow[start:])
     bridge = (ROOT / "__init__.py").read_text(encoding="utf-8")
     self.assertEqual(bridge.count("source_ip = advertised_host(source_ip, self._advertise_host)"), 2,
                      "audio and camera stream URLs")
