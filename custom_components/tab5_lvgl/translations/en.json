@@ -13,10 +13,12 @@
         "title": "Panel by IP address",
         "description": "Press Pair on the panel first (Settings > System > Security), then enter its IP address here. The panel shows it under Settings > WiFi. Tip: give the panel a fixed IP address in your router.",
         "data": {
-          "host": "IP address of the panel"
+          "host": "IP address of the panel",
+          "advertise_host": "Address of Home Assistant for the panel (optional)"
         },
         "data_description": {
-          "host": "For example 192.168.1.50"
+          "host": "For example 192.168.1.50",
+          "advertise_host": "Only when the panel cannot reach the address Home Assistant detects itself, for example Home Assistant in a container without host networking. Enter the IPv4 address at which the panel reaches Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "The panel's firmware cannot connect directly yet. Update the panel first.",
       "invalid_host": "Enter the panel's IP address, for example 192.168.1.50.",
       "link_press_pair": "Pair is not pressed on the panel (or its two minutes are over). Press Pair on the panel first (Settings > System > Security), then submit again.",
-      "link_window_closed": "The panel no longer accepts the connection. Press Pair on the panel again and add it within two minutes."
+      "link_window_closed": "The panel no longer accepts the connection. Press Pair on the panel again and add it within two minutes.",
+      "invalid_advertise_host": "Enter an IPv4 address, for example 192.168.1.10, or leave the field empty."
     },
     "abort": {
       "missing_device_id": "The discovered device did not send a valid identifier.",
@@ -134,7 +137,11 @@
           "ha_prefix": "HA entity prefix",
           "device_name": "Device name (optional)",
           "manufacturer": "Manufacturer (optional)",
-          "model": "Model (optional)"
+          "model": "Model (optional)",
+          "advertise_host": "Address of Home Assistant for the panel (optional)"
+        },
+        "data_description": {
+          "advertise_host": "Only when the panel cannot reach the address Home Assistant detects itself. Camera and audio streams use it at once; the panel keeps the connection address it got when it was added, so add it again to change that one."
         }
       },
       "entities": {
@@ -194,7 +201,8 @@
       "invalid_scene_map": "Aliases must follow the pattern alias=entity_id (one per line).",
       "invalid_editable_entities": "Choose compatible Number, Select or Date/Time entities.",
       "pairing_nothing_selected": "Nothing changed. Tick the box to turn encryption off.",
-      "invalid_access_codes": "Up to 10 codes separated by commas, each at most 32 characters."
+      "invalid_access_codes": "Up to 10 codes separated by commas, each at most 32 characters.",
+      "invalid_advertise_host": "Enter an IPv4 address, for example 192.168.1.10, or leave the field empty."
     },
     "abort": {
       "pairing_removed": "Encryption turned off. The display turns it off too when it connects.",
