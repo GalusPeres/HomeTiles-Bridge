@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Wy\u0142\u0105cz szyfrowanie"
         }
+      },
+      "network": {
+        "title": "Porty sieciowe",
+        "description": "Panele łączą się z Home Assistant przez te porty TCP. Puste pole oznacza pierwszy wolny port z zakresu (połączenie 8140–8147, kamera i dźwięk 8124–8131). Ustaw port ({port_min}–{port_max}), gdy reguła zapory lub mapowanie portów kontenera musi go wskazać.\n\nZmiana działa po ponownym uruchomieniu Home Assistant. Panel, który jest już połączony, zachowuje port połączenia otrzymany przy dodawaniu; po zmianie tego portu dodaj panel ponownie.",
+        "data": {
+          "link_port": "Port połączenia",
+          "stream_port": "Port kamery i dźwięku"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Wybierz zgodne encje typu liczba, lista wyboru lub data/czas.",
       "pairing_nothing_selected": "Nic nie zmieniono. Zaznacz pole, aby wy\u0142\u0105czy\u0107 szyfrowanie.",
       "invalid_access_codes": "Do 10 kodów oddzielonych przecinkami, każdy najwyżej 32 znaki.",
-      "invalid_advertise_host": "Wpisz adres IPv4, na przykład 192.168.1.10, albo zostaw pole puste."
+      "invalid_advertise_host": "Wpisz adres IPv4, na przykład 192.168.1.10, albo zostaw pole puste.",
+      "invalid_listen_port": "Wpisz port od 1024 do 65535 albo zostaw pole puste.",
+      "listen_ports_equal": "Oba porty muszą być różne."
     },
     "abort": {
       "pairing_removed": "Szyfrowanie wy\u0142\u0105czone. Wy\u015bwietlacz wy\u0142\u0105czy je r\u00f3wnie\u017c przy po\u0142\u0105czeniu.",

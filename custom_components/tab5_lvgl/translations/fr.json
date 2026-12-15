@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "D\u00e9sactiver le chiffrement"
         }
+      },
+      "network": {
+        "title": "Ports réseau",
+        "description": "Les écrans se connectent à Home Assistant sur ces ports TCP. Vide signifie le premier port libre de la plage (connexion 8140–8147, caméra et audio 8124–8131). Fixez un port ({port_min}–{port_max}) lorsqu'une règle de pare-feu ou la publication de ports d'un conteneur doit le nommer.\n\nLe changement prend effet après le redémarrage de Home Assistant. Un écran déjà connecté garde le port de connexion reçu lors de son ajout ; ajoutez-le de nouveau après avoir changé ce port.",
+        "data": {
+          "link_port": "Port de connexion",
+          "stream_port": "Port caméra et audio"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Choisissez des entit\u00e9s Nombre, S\u00e9lection ou Date/heure compatibles.",
       "pairing_nothing_selected": "Rien n'a chang\u00e9. Cochez la case pour d\u00e9sactiver le chiffrement.",
       "invalid_access_codes": "Jusqu'à 10 codes séparés par des virgules, chacun de 32 caractères au plus.",
-      "invalid_advertise_host": "Saisissez une adresse IPv4, par exemple 192.168.1.10, ou laissez le champ vide."
+      "invalid_advertise_host": "Saisissez une adresse IPv4, par exemple 192.168.1.10, ou laissez le champ vide.",
+      "invalid_listen_port": "Saisissez un port entre 1024 et 65535, ou laissez le champ vide.",
+      "listen_ports_equal": "Les deux ports doivent être différents."
     },
     "abort": {
       "pairing_removed": "Chiffrement d\u00e9sactiv\u00e9. L'\u00e9cran le d\u00e9sactive aussi lorsqu'il se connecte.",

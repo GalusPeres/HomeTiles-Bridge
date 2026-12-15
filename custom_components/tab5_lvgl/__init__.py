@@ -81,6 +81,7 @@ from homeassistant.util import dt as dt_util, slugify
 from . import link_mqtt as mqtt
 from .link_runtime import LinkRuntime
 from .advertise_host import CONF_ADVERTISE_HOST, advertised_host
+from .listen_ports import CONF_LINK_PORT, CONF_STREAM_PORT, fixed_port
 from .images import CAMERA_REFRESH_S, ImageService, content_key, render_jpeg
 from .images import Source as ImageSource
 from .camera_sources import (
@@ -657,6 +658,14 @@ def _config_signature(config_data: Dict[str, Any]) -> str:
   )
 
 
+def _bridge_entry_options(hass: HomeAssistant) -> Dict[str, Any]:
+  """The options of the Bridge's own entry (listen_ports.py); empty before the first panel."""
+  for entry in hass.config_entries.async_entries(DOMAIN):
+    if is_bridge_entry(entry):
+      return dict(entry.options or {})
+  return {}
+
+
 async def async_ensure_link_runtime(hass: HomeAssistant) -> LinkRuntime:
   """Start the direct link once (docs-dev/bridge-link.md).
 
@@ -671,7 +680,7 @@ async def async_ensure_link_runtime(hass: HomeAssistant) -> LinkRuntime:
     return runtime
   runtime = LinkRuntime(lambda: panel_entries(hass))
   domain_data[DATA_LINK] = runtime
-  await runtime.async_start()
+  await runtime.async_start(fixed_port(_bridge_entry_options(hass), CONF_LINK_PORT))
   images = _create_image_service(hass, runtime)
   domain_data[DATA_IMAGES] = images
 
@@ -959,7 +968,8 @@ async def async_setup(hass: HomeAssistant, config: Dict[str, Any]) -> bool:
     camera_stream_manager = CameraStreamManager(hass)
     domain_data["camera_stream_manager"] = camera_stream_manager
     try:
-      await camera_stream_manager.async_start_tcp_server()
+      await camera_stream_manager.async_start_tcp_server(
+        fixed_port(_bridge_entry_options(hass), CONF_STREAM_PORT))
     except OSError as err:
       # Camera video is optional. A listener failure must not prevent state,
       # cover or control traffic from continuing over MQTT.

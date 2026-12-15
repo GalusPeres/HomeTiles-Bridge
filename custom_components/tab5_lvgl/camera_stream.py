@@ -27,6 +27,7 @@ from .local_camera_stream import (
   LocalCameraUploadRegistry,
   is_upload_handshake,
 )
+from .listen_ports import ports_to_try
 from .server_close import async_close_server
 
 _LOGGER = logging.getLogger(__name__)
@@ -726,16 +727,16 @@ class CameraStreamManager:
         return live
     return None
 
-  async def async_start_tcp_server(self) -> None:
-    """Start the LAN-only acknowledged TCP endpoint used by the display."""
+  async def async_start_tcp_server(self, fixed_port: int = 0) -> None:
+    """Start the LAN-only acknowledged TCP endpoint used by the display.
+
+    The first free port of the range, or only the fixed one (listen_ports.py).
+    """
     if self._tcp_server is not None:
       return
 
     last_error: OSError | None = None
-    for port in range(
-      CAMERA_STREAM_TCP_PORT_FIRST,
-      CAMERA_STREAM_TCP_PORT_LAST + 1,
-    ):
+    for port in ports_to_try(fixed_port, CAMERA_STREAM_TCP_PORT_FIRST, CAMERA_STREAM_TCP_PORT_LAST):
       try:
         server = await asyncio.start_server(
           self._tcp_connection.async_handle,
@@ -754,6 +755,8 @@ class CameraStreamManager:
       )
       return
 
+    if fixed_port:
+      raise OSError(f"The fixed HomeTiles camera TCP port {fixed_port} is not free") from last_error
     raise OSError(
       "No free HomeTiles camera TCP port in range "
       f"{CAMERA_STREAM_TCP_PORT_FIRST}-{CAMERA_STREAM_TCP_PORT_LAST}"
