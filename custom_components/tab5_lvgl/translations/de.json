@@ -116,7 +116,8 @@
       "link_failed": "Das Panel hat sich nicht gemeldet oder das Koppeln wurde abgebrochen. Das Panel bleibt erreichbar; am Panel unter Einstellungen > System > Sicherheit erneut koppeln oder es hier noch einmal hinzuf\u00fcgen.",
       "link_rejected": "Abgelehnt. Das Panel wurde nicht hinzugef\u00fcgt.",
       "link_press_pair": "Am Panel unter Einstellungen > System > Sicherheit auf Koppeln dr\u00fccken, dann erscheint es hier.",
-      "link_switched": "Fertig. Das Panel ist jetzt direkt und verschl\u00fcsselt verbunden."
+      "link_switched": "Fertig. Das Panel ist jetzt direkt und verschlüsselt verbunden.",
+      "link_unreachable": "Das Panel hat die Adresse {host}:{port} bekommen, sich aber nicht damit verbunden. Prüfe, ob das Panel diese Adresse und diesen TCP-Port erreicht: eine Firewall zwischen den Netzen oder Home Assistant in einem Container, der den Port nicht freigibt oder eine andere Adresse hat. Drücke danach am Panel erneut Koppeln und füge es noch einmal hinzu."
     }
   },
   "options": {

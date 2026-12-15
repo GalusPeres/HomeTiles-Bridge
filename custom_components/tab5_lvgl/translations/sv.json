@@ -116,7 +116,8 @@
       "link_failed": "Panelen svarade inte eller parkopplingen avbröts. Parkoppla igen på panelen under Settings > System > Security, eller lägg till den här en gång till.",
       "link_rejected": "Avvisat. Panelen lades inte till.",
       "link_press_pair": "Tryck på Pair på panelen under Settings > System > Security; sedan visas den här.",
-      "link_switched": "Klart. Panelen är nu ansluten direkt och krypterad."
+      "link_switched": "Klart. Panelen är nu ansluten direkt och krypterad.",
+      "link_unreachable": "Panelen fick adressen {host}:{port} men anslöt inte till den. Kontrollera att panelen når den här adressen och TCP-porten: en brandvägg mellan nätverken, eller Home Assistant i en container som inte publicerar porten eller har en annan adress. Tryck sedan på Parkoppla på panelen igen och lägg till den en gång till."
     }
   },
   "options": {

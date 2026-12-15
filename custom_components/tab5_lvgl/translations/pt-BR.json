@@ -116,7 +116,8 @@
       "link_failed": "O painel não respondeu ou o pareamento foi cancelado. Pareie de novo no painel em Settings > System > Security ou adicione-o aqui mais uma vez.",
       "link_rejected": "Recusado. O painel não foi adicionado.",
       "link_press_pair": "Pressione Pair no painel em Settings > System > Security; depois ele aparece aqui.",
-      "link_switched": "Pronto. O painel agora está conectado diretamente e criptografado."
+      "link_switched": "Pronto. O painel agora está conectado diretamente e criptografado.",
+      "link_unreachable": "O painel recebeu o endereço {host}:{port}, mas não se conectou a ele. Verifique se o painel alcança este endereço e esta porta TCP: um firewall entre as redes, ou o Home Assistant em um contêiner que não publica a porta ou tem outro endereço. Depois pressione Parear novamente no painel e adicione-o mais uma vez."
     }
   },
   "options": {

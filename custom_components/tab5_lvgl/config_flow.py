@@ -168,6 +168,8 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
   _link_entry_id: Optional[str] = None
   # The address typed in "link_ip" for a panel that cannot reach the detected one.
   _link_advertise_host: str = ""
+  # The address and port the panel was sent, named when it never connects.
+  _link_sent: Optional[Tuple[str, int]] = None
   # Removes this card when the panel's pair window has run out.
   _link_card_unsub: Optional[Callable[[], None]] = None
   # Removes the number card when the panel ends the pairing (Cancel there).
@@ -657,6 +659,7 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         _LOGGER.info("HomeTiles Bridge sent its link address to %s (%s); waiting for pairing",
                      self._discovered_device_id, self._discovered_host)
         self._link_pending = pending
+        self._link_sent = (_link_host_for_panel(self.hass, self._discovered_host, advertise), runtime.port)
         data: Dict[str, Any] = {
           CONF_BASE_TOPIC: base,
           CONF_HA_PREFIX: prefix,
@@ -697,6 +700,9 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         description_placeholders={"name": self._discovered_name or self._discovered_device_id or ""},
       )
     self._link_task = None
+    if pending.number is None and not pending.failure and self._link_sent:
+      # The panel took the address but never started pairing over it.
+      return self.async_show_progress_done(next_step_id="link_unreachable")
     if pending.number is None or pending.failure:
       return self.async_show_progress_done(next_step_id="link_failed")
     return self.async_show_progress_done(next_step_id="link_number")
@@ -763,6 +769,15 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
   async def async_step_link_failed(self, user_input: Dict[str, Any] | None = None):
     self._close_link()
     return self.async_abort(reason="link_failed")
+
+  async def async_step_link_unreachable(self, user_input: Dict[str, Any] | None = None):
+    """The panel got the Bridge's address and did not connect: name what it was sent."""
+    host, port = self._link_sent or ("", 0)
+    _LOGGER.warning("HomeTiles Bridge: %s (%s) did not connect to %s:%s within %d s",
+                    self._discovered_device_id, self._discovered_host, host, port, int(LINK_PROMPT_TIMEOUT_S))
+    self._close_link()
+    return self.async_abort(reason="link_unreachable",
+                            description_placeholders={"host": host, "port": str(port)})
 
   def _async_create_link_entry(self):
     pending = self._link_pending
@@ -1740,6 +1755,11 @@ async def _async_panel_link_info(
     return None, ERROR_CANNOT_CONNECT
 
 
+def _link_host_for_panel(hass: HomeAssistant, device_host: str | None, advertise_host: str = "") -> str:
+  """The address of Home Assistant the panel is sent for the link."""
+  return _source_ip_for_target(device_host, advertise_host) or _ha_url_host(hass, prefer_external=False)
+
+
 async def _push_link_to_device(
   hass: HomeAssistant,
   device_host: str,
@@ -1755,7 +1775,7 @@ async def _push_link_to_device(
   Assistant on the panel's network, like the camera stream URL. Returns None
   on success or a config flow error code.
   """
-  host = _source_ip_for_target(device_host, advertise_host) or _ha_url_host(hass, prefer_external=False)
+  host = _link_host_for_panel(hass, device_host, advertise_host)
   if not host:
     return ERROR_CANNOT_CONNECT
   session = async_get_clientsession(hass)

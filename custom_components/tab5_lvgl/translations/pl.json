@@ -116,7 +116,8 @@
       "link_failed": "Panel nie odpowiedzia\u0142 lub parowanie zosta\u0142o przerwane. Sparuj ponownie na panelu w Ustawienia > System > Bezpiecze\u0144stwo albo dodaj go tutaj jeszcze raz.",
       "link_rejected": "Odrzucono. Panel nie zosta\u0142 dodany.",
       "link_press_pair": "Na panelu w Ustawienia > System > Bezpiecze\u0144stwo naci\u015bnij \u201eParuj\u201d; wtedy pojawi si\u0119 tutaj.",
-      "link_switched": "Gotowe. Panel jest teraz po\u0142\u0105czony bezpo\u015brednio i szyfrowany."
+      "link_switched": "Gotowe. Panel jest teraz połączony bezpośrednio i szyfrowany.",
+      "link_unreachable": "Panel otrzymał adres {host}:{port}, ale się z nim nie połączył. Sprawdź, czy panel osiąga ten adres i ten port TCP: zapora między sieciami albo Home Assistant w kontenerze, który nie udostępnia portu lub ma inny adres. Następnie ponownie naciśnij Paruj na panelu i dodaj go jeszcze raz."
     }
   },
   "options": {
