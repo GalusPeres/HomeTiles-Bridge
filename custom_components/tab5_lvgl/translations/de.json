@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Verschl\u00fcsselung ausschalten"
         }
+      },
+      "network": {
+        "title": "Netzwerk-Ports",
+        "description": "Die Panels verbinden sich über diese TCP-Ports mit Home Assistant. Leer bedeutet: der erste freie Port des Bereichs (Verbindung 8140–8147, Kamera und Audio 8124–8131). Einen Port ({port_min}–{port_max}) festlegen, wenn eine Firewall-Regel oder die Portfreigabe eines Containers ihn nennen muss.\n\nEine Änderung gilt nach einem Neustart von Home Assistant. Ein bereits verbundenes Panel behält den Verbindungs-Port, den es beim Hinzufügen bekommen hat; nach einer Änderung dieses Ports das Panel erneut hinzufügen.",
+        "data": {
+          "link_port": "Verbindungs-Port",
+          "stream_port": "Port für Kamera und Audio"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Bitte passende Zahlen-, Auswahl- oder Datum-/Uhrzeit-Entit\u00e4ten ausw\u00e4hlen.",
       "pairing_nothing_selected": "Nichts ge\u00e4ndert. Zum Ausschalten das H\u00e4kchen setzen.",
       "invalid_access_codes": "Bis zu 10 Codes mit Komma getrennt, jeder höchstens 32 Zeichen.",
-      "invalid_advertise_host": "Eine IPv4-Adresse eintragen, zum Beispiel 192.168.1.10, oder das Feld leer lassen."
+      "invalid_advertise_host": "Eine IPv4-Adresse eintragen, zum Beispiel 192.168.1.10, oder das Feld leer lassen.",
+      "invalid_listen_port": "Einen Port zwischen 1024 und 65535 eintragen oder das Feld leer lassen.",
+      "listen_ports_equal": "Die beiden Ports müssen verschieden sein."
     },
     "abort": {
       "pairing_removed": "Verschl\u00fcsselung ausgeschaltet. Das Display schaltet sie beim Verbinden auch aus.",

@@ -33,6 +33,7 @@ from .control_helpers import ACTION_DOMAINS, SWITCH_DOMAINS, build_action_map, e
 from .editable_helpers import (EDITABLE_LISTS, EDITABLE_DOMAINS, NUMBER_DOMAINS, SELECT_DOMAINS, DATETIME_DOMAINS, editable_selection, domain_of, build_editable_payload, build_editable_service_call, add_number_history, MAX_CONTROL_BYTES)
 from .camera_sources import BRIDGE_DEVICE_ID
 from .device_helpers import BRIDGE_ENTRY_KEY, is_bridge_entry, panel_entries
+from .listen_ports import CONF_LINK_PORT, CONF_STREAM_PORT, PORT_MAX, PORT_MIN, fixed_port, port_input
 from .const import (
   CONF_NUMBERS, CONF_SELECTS, CONF_DATETIMES,
   CONF_ACCESS_CODES,
@@ -868,7 +869,8 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
   @classmethod
   @callback
   def async_supports_options_flow(cls, config_entry: config_entries.ConfigEntry) -> bool:
-    return not is_bridge_entry(config_entry)
+    # The Bridge's own entry has its ports (Tab5OptionsFlowHandler.async_step_network).
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -878,10 +880,42 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class Tab5OptionsFlowHandler(config_entries.OptionsFlow):
 
   async def async_step_init(self, user_input: Dict[str, Any] | None = None):
+    if is_bridge_entry(self.config_entry):
+      return await self.async_step_network()
     return self.async_show_menu(
       step_id="init",
       menu_options=["panel", "entities", "access_codes", "energy", "security"],
       description_placeholders={"security": _security_state(self.hass, self.config_entry)},
+    )
+
+  # ---- The Bridge's own entry: its TCP ports (listen_ports.py) ----
+
+  async def async_step_network(self, user_input: Dict[str, Any] | None = None):
+    """Fix the link and the stream port; the listeners start with Home Assistant."""
+    errors: Dict[str, str] = {}
+    current = dict(self.config_entry.options or {})
+    shown = {key: str(fixed_port(current, key) or "") for key in (CONF_LINK_PORT, CONF_STREAM_PORT)}
+
+    if user_input is not None:
+      shown = {key: str(user_input.get(key) or "").strip() for key in shown}
+      ports = {key: port_input(text) for key, text in shown.items()}
+      for key, port in ports.items():
+        if port is None:
+          errors[key] = "invalid_listen_port"
+      if not errors and ports[CONF_LINK_PORT] and ports[CONF_LINK_PORT] == ports[CONF_STREAM_PORT]:
+        errors[CONF_STREAM_PORT] = "listen_ports_equal"
+      if not errors:
+        updated = {key: value for key, value in current.items() if key not in ports}
+        updated.update({key: port for key, port in ports.items() if port})
+        return self.async_create_entry(title="", data=updated)
+
+    return self.async_show_form(
+      step_id="network",
+      data_schema=vol.Schema({
+        vol.Optional(key, description={"suggested_value": text}): str for key, text in shown.items()
+      }),
+      description_placeholders={"port_min": str(PORT_MIN), "port_max": str(PORT_MAX)},
+      errors=errors,
     )
 
   # ---- Section 1: Panel settings ----

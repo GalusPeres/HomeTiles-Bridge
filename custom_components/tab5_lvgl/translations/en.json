@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Turn off encryption"
         }
+      },
+      "network": {
+        "title": "Network ports",
+        "description": "The panels connect to Home Assistant on these TCP ports. Empty means the first free port of the range (connection 8140–8147, camera and audio 8124–8131). Set a port ({port_min}–{port_max}) when a firewall rule or a container's port mapping has to name it.\n\nA change takes effect after Home Assistant restarts. A panel that is already connected keeps the connection port it got when it was added; add it again after changing that port.",
+        "data": {
+          "link_port": "Connection port",
+          "stream_port": "Camera and audio port"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Choose compatible Number, Select or Date/Time entities.",
       "pairing_nothing_selected": "Nothing changed. Tick the box to turn encryption off.",
       "invalid_access_codes": "Up to 10 codes separated by commas, each at most 32 characters.",
-      "invalid_advertise_host": "Enter an IPv4 address, for example 192.168.1.10, or leave the field empty."
+      "invalid_advertise_host": "Enter an IPv4 address, for example 192.168.1.10, or leave the field empty.",
+      "invalid_listen_port": "Enter a port between 1024 and 65535, or leave the field empty.",
+      "listen_ports_equal": "The two ports must be different."
     },
     "abort": {
       "pairing_removed": "Encryption turned off. The display turns it off too when it connects.",

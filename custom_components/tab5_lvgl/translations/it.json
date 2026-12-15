@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Disattiva la crittografia"
         }
+      },
+      "network": {
+        "title": "Porte di rete",
+        "description": "I pannelli si collegano a Home Assistant su queste porte TCP. Vuoto significa la prima porta libera dell'intervallo (connessione 8140–8147, videocamera e audio 8124–8131). Imposta una porta ({port_min}–{port_max}) quando una regola del firewall o la pubblicazione delle porte di un container deve indicarla.\n\nLa modifica ha effetto dopo il riavvio di Home Assistant. Un pannello già collegato mantiene la porta di connessione ricevuta quando è stato aggiunto; aggiungilo di nuovo dopo aver cambiato quella porta.",
+        "data": {
+          "link_port": "Porta di connessione",
+          "stream_port": "Porta per videocamera e audio"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Scegli entità compatibili di tipo numero, selezione o data/ora.",
       "pairing_nothing_selected": "Nessuna modifica. Spunta la casella per disattivare la crittografia.",
       "invalid_access_codes": "Fino a 10 codici separati da virgole, ciascuno di al massimo 32 caratteri.",
-      "invalid_advertise_host": "Inserisci un indirizzo IPv4, ad esempio 192.168.1.10, oppure lascia il campo vuoto."
+      "invalid_advertise_host": "Inserisci un indirizzo IPv4, ad esempio 192.168.1.10, oppure lascia il campo vuoto.",
+      "invalid_listen_port": "Inserisci una porta tra 1024 e 65535, oppure lascia il campo vuoto.",
+      "listen_ports_equal": "Le due porte devono essere diverse."
     },
     "abort": {
       "pairing_removed": "Crittografia disattivata. Anche il display la disattiva quando si collega.",

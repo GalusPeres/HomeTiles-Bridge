@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Desactivar el cifrado"
         }
+      },
+      "network": {
+        "title": "Puertos de red",
+        "description": "Los paneles se conectan a Home Assistant por estos puertos TCP. Vacío significa el primer puerto libre del rango (conexión 8140–8147, cámara y audio 8124–8131). Fija un puerto ({port_min}–{port_max}) cuando una regla de cortafuegos o la publicación de puertos de un contenedor tenga que nombrarlo.\n\nEl cambio se aplica al reiniciar Home Assistant. Un panel ya conectado conserva el puerto de conexión que recibió al añadirlo; añádelo de nuevo después de cambiar ese puerto.",
+        "data": {
+          "link_port": "Puerto de conexión",
+          "stream_port": "Puerto de cámara y audio"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Elige entidades compatibles de número, selección o fecha/hora.",
       "pairing_nothing_selected": "No ha cambiado nada. Marca la casilla para desactivar el cifrado.",
       "invalid_access_codes": "Hasta 10 códigos separados por comas, cada uno de 32 caracteres como máximo.",
-      "invalid_advertise_host": "Introduce una dirección IPv4, por ejemplo 192.168.1.10, o deja el campo vacío."
+      "invalid_advertise_host": "Introduce una dirección IPv4, por ejemplo 192.168.1.10, o deja el campo vacío.",
+      "invalid_listen_port": "Introduce un puerto entre 1024 y 65535, o deja el campo vacío.",
+      "listen_ports_equal": "Los dos puertos deben ser distintos."
     },
     "abort": {
       "pairing_removed": "Cifrado desactivado. La pantalla también lo desactiva cuando se conecta.",

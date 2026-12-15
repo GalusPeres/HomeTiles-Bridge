@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Versleuteling uitschakelen"
         }
+      },
+      "network": {
+        "title": "Netwerkpoorten",
+        "description": "De panelen verbinden via deze TCP-poorten met Home Assistant. Leeg betekent de eerste vrije poort van het bereik (verbinding 8140–8147, camera en audio 8124–8131). Leg een poort vast ({port_min}–{port_max}) wanneer een firewallregel of de poortkoppeling van een container die moet noemen.\n\nEen wijziging geldt na een herstart van Home Assistant. Een paneel dat al verbonden is, houdt de verbindingspoort die het bij het toevoegen kreeg; voeg het opnieuw toe nadat je die poort hebt gewijzigd.",
+        "data": {
+          "link_port": "Verbindingspoort",
+          "stream_port": "Poort voor camera en audio"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Kies passende entiteiten van het type getal, keuzelijst of datum/tijd.",
       "pairing_nothing_selected": "Niets gewijzigd. Vink het vakje aan om de versleuteling uit te schakelen.",
       "invalid_access_codes": "Maximaal 10 codes, gescheiden door komma's, elk hooguit 32 tekens.",
-      "invalid_advertise_host": "Vul een IPv4-adres in, bijvoorbeeld 192.168.1.10, of laat het veld leeg."
+      "invalid_advertise_host": "Vul een IPv4-adres in, bijvoorbeeld 192.168.1.10, of laat het veld leeg.",
+      "invalid_listen_port": "Vul een poort tussen 1024 en 65535 in, of laat het veld leeg.",
+      "listen_ports_equal": "De twee poorten moeten verschillen."
     },
     "abort": {
       "pairing_removed": "Versleuteling uitgeschakeld. Het scherm schakelt haar ook uit zodra het verbinding maakt.",

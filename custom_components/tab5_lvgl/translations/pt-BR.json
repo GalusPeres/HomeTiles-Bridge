@@ -195,6 +195,14 @@
         "data": {
           "remove_pairing": "Desativar a criptografia"
         }
+      },
+      "network": {
+        "title": "Portas de rede",
+        "description": "Os painéis se conectam ao Home Assistant por estas portas TCP. Vazio significa a primeira porta livre do intervalo (conexão 8140–8147, câmera e áudio 8124–8131). Defina uma porta ({port_min}–{port_max}) quando uma regra de firewall ou o mapeamento de portas de um contêiner precisar indicá-la.\n\nA alteração vale após reiniciar o Home Assistant. Um painel já conectado mantém a porta de conexão que recebeu ao ser adicionado; adicione-o novamente depois de alterar essa porta.",
+        "data": {
+          "link_port": "Porta de conexão",
+          "stream_port": "Porta de câmera e áudio"
+        }
       }
     },
     "error": {
@@ -202,7 +210,9 @@
       "invalid_editable_entities": "Escolha entidades compatíveis de número, seleção ou data/hora.",
       "pairing_nothing_selected": "Nada mudou. Marque a caixa para desativar a criptografia.",
       "invalid_access_codes": "Até 10 códigos separados por vírgulas, cada um com no máximo 32 caracteres.",
-      "invalid_advertise_host": "Informe um endereço IPv4, por exemplo 192.168.1.10, ou deixe o campo vazio."
+      "invalid_advertise_host": "Informe um endereço IPv4, por exemplo 192.168.1.10, ou deixe o campo vazio.",
+      "invalid_listen_port": "Informe uma porta entre 1024 e 65535, ou deixe o campo vazio.",
+      "listen_ports_equal": "As duas portas devem ser diferentes."
     },
     "abort": {
       "pairing_removed": "Criptografia desativada. A tela também a desativa quando se conecta.",
