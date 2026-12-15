@@ -13,10 +13,12 @@
         "title": "Panel per IP-Adresse",
         "description": "Drücke vorher am Panel Koppeln (Einstellungen > System > Sicherheit) und gib dann hier seine IP-Adresse ein. Das Panel zeigt sie unter Einstellungen > WLAN. Tipp: Gib dem Panel im Router eine feste IP-Adresse.",
         "data": {
-          "host": "IP-Adresse des Panels"
+          "host": "IP-Adresse des Panels",
+          "advertise_host": "Adresse von Home Assistant für das Panel (optional)"
         },
         "data_description": {
-          "host": "Zum Beispiel 192.168.1.50"
+          "host": "Zum Beispiel 192.168.1.50",
+          "advertise_host": "Nur wenn das Panel die Adresse nicht erreicht, die Home Assistant selbst ermittelt, zum Beispiel bei Home Assistant in einem Container ohne Host-Netzwerk. Die IPv4-Adresse eintragen, unter der das Panel Home Assistant erreicht."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "Die Firmware des Panels kann sich noch nicht direkt verbinden. Bitte das Panel zuerst aktualisieren.",
       "invalid_host": "Bitte die IP-Adresse des Panels eingeben, zum Beispiel 192.168.1.50.",
       "link_press_pair": "Am Panel ist Koppeln nicht gedrückt (oder die zwei Minuten sind vorbei). Drücke zuerst am Panel Koppeln (Einstellungen > System > Sicherheit) und sende dann erneut ab.",
-      "link_window_closed": "Das Panel nimmt die Verbindung nicht mehr an. Am Panel erneut auf Koppeln dr\u00fccken und es innerhalb von zwei Minuten hinzuf\u00fcgen."
+      "link_window_closed": "Das Panel nimmt die Verbindung nicht mehr an. Am Panel erneut auf Koppeln drücken und es innerhalb von zwei Minuten hinzufügen.",
+      "invalid_advertise_host": "Eine IPv4-Adresse eintragen, zum Beispiel 192.168.1.10, oder das Feld leer lassen."
     },
     "abort": {
       "missing_device_id": "Das gefundene Ger\u00e4t hat keine g\u00fcltige Kennung gesendet.",
@@ -134,7 +137,11 @@
           "ha_prefix": "HA-Praefix",
           "device_name": "Ger\u00e4tename (optional)",
           "manufacturer": "Hersteller (optional)",
-          "model": "Modell (optional)"
+          "model": "Modell (optional)",
+          "advertise_host": "Adresse von Home Assistant für das Panel (optional)"
+        },
+        "data_description": {
+          "advertise_host": "Nur wenn das Panel die Adresse nicht erreicht, die Home Assistant selbst ermittelt. Kamera- und Audiostreams nutzen sie sofort; das Panel behält die Verbindungsadresse, die es beim Hinzufügen bekommen hat. Um diese zu ändern, das Panel erneut hinzufügen."
         }
       },
       "entities": {
@@ -194,7 +201,8 @@
       "invalid_scene_map": "Alias muss dem Muster alias=entity_id folgen (eine Zeile pro Alias).",
       "invalid_editable_entities": "Bitte passende Zahlen-, Auswahl- oder Datum-/Uhrzeit-Entit\u00e4ten ausw\u00e4hlen.",
       "pairing_nothing_selected": "Nichts ge\u00e4ndert. Zum Ausschalten das H\u00e4kchen setzen.",
-      "invalid_access_codes": "Bis zu 10 Codes mit Komma getrennt, jeder h\u00f6chstens 32 Zeichen."
+      "invalid_access_codes": "Bis zu 10 Codes mit Komma getrennt, jeder höchstens 32 Zeichen.",
+      "invalid_advertise_host": "Eine IPv4-Adresse eintragen, zum Beispiel 192.168.1.10, oder das Feld leer lassen."
     },
     "abort": {
       "pairing_removed": "Verschl\u00fcsselung ausgeschaltet. Das Display schaltet sie beim Verbinden auch aus.",

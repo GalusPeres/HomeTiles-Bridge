@@ -13,10 +13,12 @@
         "title": "Panel przez adres IP",
         "description": "Najpierw naciśnij na panelu „Paruj” (Ustawienia > System > Bezpieczeństwo), a potem wpisz tutaj jego adres IP. Panel pokazuje go w Ustawienia > WiFi. Wskazówka: nadaj panelowi stały adres IP w routerze.",
         "data": {
-          "host": "Adres IP panelu"
+          "host": "Adres IP panelu",
+          "advertise_host": "Adres Home Assistant dla panelu (opcjonalnie)"
         },
         "data_description": {
-          "host": "Na przykład 192.168.1.50"
+          "host": "Na przykład 192.168.1.50",
+          "advertise_host": "Tylko gdy panel nie może połączyć się z adresem, który Home Assistant wykrywa sam, na przykład gdy Home Assistant działa w kontenerze bez sieci hosta. Wpisz adres IPv4, pod którym panel osiąga Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "Oprogramowanie panelu nie obs\u0142uguje jeszcze po\u0142\u0105czenia bezpo\u015bredniego. Najpierw zaktualizuj panel.",
       "invalid_host": "Wpisz adres IP panelu, na przykład 192.168.1.50.",
       "link_press_pair": "Na panelu nie naciśnięto „Paruj” (albo minęły już dwie minuty). Najpierw naciśnij na panelu „Paruj” (Ustawienia > System > Bezpieczeństwo), a potem wyślij ponownie.",
-      "link_window_closed": "Panel nie przyjmuje ju\u017c po\u0142\u0105czenia. Naci\u015bnij ponownie \u201eParuj\u201d na panelu i dodaj go w ci\u0105gu dw\u00f3ch minut."
+      "link_window_closed": "Panel nie przyjmuje już połączenia. Naciśnij ponownie „Paruj” na panelu i dodaj go w ciągu dwóch minut.",
+      "invalid_advertise_host": "Wpisz adres IPv4, na przykład 192.168.1.10, albo zostaw pole puste."
     },
     "abort": {
       "missing_device_id": "Wykryte urz\u0105dzenie nie wys\u0142a\u0142o prawid\u0142owego identyfikatora.",
@@ -134,7 +137,11 @@
           "ha_prefix": "Prefiks encji HA",
           "device_name": "Nazwa urz\u0105dzenia (opcjonalnie)",
           "manufacturer": "Producent (opcjonalnie)",
-          "model": "Model (opcjonalnie)"
+          "model": "Model (opcjonalnie)",
+          "advertise_host": "Adres Home Assistant dla panelu (opcjonalnie)"
+        },
+        "data_description": {
+          "advertise_host": "Tylko gdy panel nie może połączyć się z adresem, który Home Assistant wykrywa sam. Strumienie kamery i dźwięku używają go od razu; panel zachowuje adres połączenia otrzymany przy dodawaniu, więc aby go zmienić, dodaj panel ponownie."
         }
       },
       "entities": {
@@ -194,7 +201,8 @@
       "invalid_scene_map": "Aliasy musz\u0105 mie\u0107 posta\u0107 alias=entity_id (po jednym w wierszu).",
       "invalid_editable_entities": "Wybierz zgodne encje typu liczba, lista wyboru lub data/czas.",
       "pairing_nothing_selected": "Nic nie zmieniono. Zaznacz pole, aby wy\u0142\u0105czy\u0107 szyfrowanie.",
-      "invalid_access_codes": "Do 10 kod\u00f3w oddzielonych przecinkami, ka\u017cdy najwy\u017cej 32 znaki."
+      "invalid_access_codes": "Do 10 kodów oddzielonych przecinkami, każdy najwyżej 32 znaki.",
+      "invalid_advertise_host": "Wpisz adres IPv4, na przykład 192.168.1.10, albo zostaw pole puste."
     },
     "abort": {
       "pairing_removed": "Szyfrowanie wy\u0142\u0105czone. Wy\u015bwietlacz wy\u0142\u0105czy je r\u00f3wnie\u017c przy po\u0142\u0105czeniu.",

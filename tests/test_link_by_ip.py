@@ -13,6 +13,7 @@ from test_panel_auth import FakeResponse
 from test_view_navigation import ROOT, load_module
 
 AUTH = load_module("panel_auth")
+ADVERTISE = load_module("advertise_host")
 SOURCE = (ROOT / "config_flow.py").read_text(encoding="utf-8")
 TREE = ast.parse(SOURCE)
 FLOW = next(node for node in TREE.body if isinstance(node, ast.ClassDef) and node.name == "Tab5ConfigFlow")
@@ -103,6 +104,7 @@ def flow_class():
     _discovered_base_topic = None
     _discovered_ha_prefix = None
     _link_entry_id = None
+    _link_advertise_host = ""
 
     def __init__(self, info=None, error=None, existing=None):
       self.hass = types.SimpleNamespace()
@@ -148,9 +150,11 @@ def flow_class():
            "Any": object, "Dict": dict, "Optional": object, "Tuple": tuple, "re": __import__("re"),
            "ipaddress": __import__("ipaddress"), "urlparse": __import__("urllib.parse").parse.urlparse,
            "vol": types.SimpleNamespace(Schema=lambda schema: schema, Required=lambda key, default=None: (key, default),
-                                        Optional=lambda key, default=None: (key, default)),
+                                        Optional=lambda key, default=None, description=None: (key, default)),
            "_async_panel_link_info": fetch, "_entry_title": lambda data: data.get("device_name") or "HomeTiles Panel",
            "_LOGGER": types.SimpleNamespace(info=lambda *args: None),
+           "CONF_ADVERTISE_HOST": ADVERTISE.CONF_ADVERTISE_HOST,
+           "advertise_host_input": ADVERTISE.advertise_host_input,
            "CONF_BASE_TOPIC": "base_topic", "CONF_HA_PREFIX": "ha_prefix", "CONF_DEVICE_NAME": "device_name",
            "CONF_MANUFACTURER": "manufacturer", "CONF_MODEL": "model", "DEFAULT_BASE": "hometiles",
            "DEFAULT_PREFIX": "homeassistant"}
@@ -181,8 +185,21 @@ class AddDeviceTest(unittest.TestCase):
     flow = self.Flow(error="link_press_pair")
     kind, form = self.run_step(flow, "async_step_link_ip", {"host": " 192.168.1.50 "})
     self.assertEqual(form["errors"], {"base": "link_press_pair"})
-    self.assertEqual(form["data_schema"], {("host", "192.168.1.50"): str})  # the address stays
+    self.assertEqual(form["data_schema"], {("host", "192.168.1.50"): str,  # the address stays
+                                           ("advertise_host", None): str})
     self.assertEqual(flow.calls, [("get", "192.168.1.50")])
+    # The address of Home Assistant for the panel: an IPv4 address or nothing.
+    flow = self.Flow()
+    kind, form = self.run_step(flow, "async_step_link_ip", {"host": "192.168.1.50", "advertise_host": "ha.local"})
+    self.assertEqual(form["errors"], {"advertise_host": "invalid_advertise_host"})
+    self.assertEqual(flow.calls, [])  # nothing asked
+
+  def test_typed_address_of_home_assistant_is_kept_for_the_link(self):
+    info = {key: PANEL_INFO[key] for key in ("device_id", "name", "model", "firmware", "base_topic", "ha_prefix")}
+    flow = self.Flow(info=info)
+    step = self.run_step(flow, "async_step_link_ip", {"host": "192.168.1.50", "advertise_host": " 192.168.30.5 "})
+    self.assertEqual(step, ("link_confirm", None))
+    self.assertEqual(flow._link_advertise_host, "192.168.30.5")
 
   def test_found_panel_goes_on_like_after_mdns(self):
     info = {key: PANEL_INFO[key] for key in ("device_id", "name", "model", "firmware", "base_topic", "ha_prefix")}
@@ -195,6 +212,7 @@ class AddDeviceTest(unittest.TestCase):
                      ("192.168.1.50", "A1B2C3D4E5F6", "Guition JC8012P4A1 V2", "guition_jc8012p4a1_v2",
                       "tab5_e5f6", "homeassistant"))
     self.assertIsNone(flow._link_entry_id)
+    self.assertEqual(flow._link_advertise_host, "")
     self.assertEqual(len(self.package.ensured), 1)  # the link server runs before the address goes out
     # A panel that has an entry (over MQTT) is switched to the link, its entry stays.
     existing = types.SimpleNamespace(entry_id="entry-1", title="Kitchen")
@@ -229,7 +247,7 @@ class AddDeviceTextsTest(unittest.TestCase):
       step = config["step"]
       self.assertEqual(set(step["user"]["menu_options"]), {"link_ip", "manual"}, path)
       self.assertNotIn("data", step["user"], path)  # a menu, no form
-      self.assertEqual(set(step["link_ip"]["data"]), {"host"}, path)
+      self.assertEqual(set(step["link_ip"]["data"]), {"host", "advertise_host"}, path)
       self.assertTrue(step["link_ip"]["data_description"]["host"].strip(), path)
       self.assertEqual(set(step["manual"]["data"]), set(english["step"]["manual"]["data"]), path)
       for error in ("invalid_host", "link_press_pair", "cannot_connect", "link_unsupported"):

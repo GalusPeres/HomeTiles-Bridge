@@ -87,7 +87,7 @@ class CameraSoundTest(unittest.IsolatedAsyncioTestCase):
                 data={"tab5_lvgl": {"camera_stream_manager": manager}},
                 async_create_background_task=background_task),
             entry=types.SimpleNamespace(entry_id="e1"), base_topic=BASE, device_id="mac",
-            cameras=[ENTITY], _device_ip=None, _command_channel=None,
+            cameras=[ENTITY], _device_ip=None, _advertise_host="", _command_channel=None,
             _camera_sound_entity=None, _camera_sound_task=None, _camera_sound_probes={},
             _camera_history_entity=None, _rain_radar_of=lambda entity_id: None,
             _resolve_target_entity=lambda requested, allowed: requested if requested in allowed else None)
