@@ -340,6 +340,7 @@ from .request_limits import (
   ENERGY_MAX_PER_WINDOW,
   ENERGY_MAX_WAITING,
   ENERGY_UNAVAILABLE_LOG_S,
+  ENERGY_YEAR_KEEP_S,
   REFRESH_MAX_ACTIVE,
   REFRESH_MAX_PER_WINDOW,
   REFRESH_MAX_WAITING,
@@ -1929,6 +1930,8 @@ class Tab5Bridge:
       monotonic, max_active=ENERGY_MAX_ACTIVE, max_per_window=ENERGY_MAX_PER_WINDOW,
       max_waiting=ENERGY_MAX_WAITING,
     )
+    # The year's closed months (_async_handle_energy_request).
+    self._energy_year_kept: dict[str, Any] | None = None
     self._weather_gate = RequestGate(
       monotonic, max_active=WEATHER_MAX_ACTIVE, max_per_window=WEATHER_MAX_PER_WINDOW,
       max_waiting=WEATHER_MAX_WAITING,
@@ -5219,7 +5222,36 @@ class Tab5Bridge:
         return value
       return None
 
+    # The year's closed months do not change any more: they are kept and only
+    # the running month is read again (user 2026-12-16: Year took a second on
+    # every request, five the first time, the other periods a tenth). A new
+    # month, another set of sources and ENERGY_YEAR_KEEP_S read them again.
+    month_start_utc = dt_util.as_utc(midnight.replace(day=1))
+    year_key = (start_utc, month_start_utc, frozenset(all_stat_ids))
+
+    def _fetch_year_statistics() -> dict[str, list[dict[str, Any]]]:
+      kept = getattr(self, "_energy_year_kept", None)
+      if kept and kept["key"] == year_key and monotonic() - kept["at"] < ENERGY_YEAR_KEEP_S:
+        closed = kept["rows"]
+      else:
+        closed = {}
+        if month_start_utc > start_utc:
+          closed = statistics_during_period(
+            self.hass, start_utc, month_start_utc, all_stat_ids, "month", None, {"change", "sum"},
+          ) or {}
+        self._energy_year_kept = {"key": year_key, "at": monotonic(), "rows": closed}
+      running = statistics_during_period(
+        self.hass, month_start_utc, end_utc, all_stat_ids, "month", None, {"change", "sum"},
+      ) or {}
+      return {
+        stat_id: list(closed.get(stat_id, [])) + list(running.get(stat_id, []))
+        for stat_id in all_stat_ids
+        if stat_id in closed or stat_id in running
+      }
+
     def _fetch_energy_statistics() -> dict[str, list[dict[str, Any]]]:
+      if stat_period == "month":
+        return _fetch_year_statistics()
       stats = statistics_during_period(
         self.hass,
         start_utc,

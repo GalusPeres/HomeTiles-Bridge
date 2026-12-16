@@ -35,6 +35,9 @@ ENERGY_MAX_WAITING = 2
 # Without an Energy dashboard every request is answered empty; its warning is
 # logged at most this often.
 ENERGY_UNAVAILABLE_LOG_S = 3600.0
+# The year's closed months are read from the Recorder at most this often; the
+# running month is read on every request.
+ENERGY_YEAR_KEEP_S = 3600.0
 
 # Weather requests republish the retained forecast state.
 WEATHER_MAX_ACTIVE = 1

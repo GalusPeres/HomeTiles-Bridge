@@ -49,7 +49,14 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
         rows = []
       else:
         rows = self.rows if self.rows is not None else [{"change": 1.0, "sum": 1.0}]
-      return {stat_id: rows for stat_id in ids}
+
+      # Like the Recorder: only the rows of the asked range.
+      def inside(row):
+        at = row.get("start")
+        if isinstance(at, (int, float)):
+          at = datetime.datetime.fromtimestamp(at, datetime.timezone.utc)
+        return at is None or start <= at < end
+      return {stat_id: [row for row in rows if inside(row)] for stat_id in ids}
 
     async def run_job(job):
       return job()
@@ -59,6 +66,7 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
       "datetime": datetime.datetime,
       "mqtt": types.SimpleNamespace(async_publish=publish),
       "ENERGY_UNAVAILABLE_LOG_S": LIMITS.ENERGY_UNAVAILABLE_LOG_S,
+      "ENERGY_YEAR_KEEP_S": LIMITS.ENERGY_YEAR_KEEP_S,
       "async_get_energy_manager": get_manager,
       "statistics_during_period": statistics,
       "get_instance": lambda hass: types.SimpleNamespace(async_add_executor_job=run_job),
@@ -153,6 +161,45 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
     pv = next(entry for entry in answer["entries"] if entry["id"] == "sensor.pv")
     self.assertEqual(pv["values"], [None, None, 4.0, 6.0, None, 5.0])
     self.assertEqual(pv["total"], 15.0)
+
+  async def test_the_year_keeps_its_closed_months(self):
+    # User 2026-12-16: Year took a second on every request. The closed months
+    # are read once, after that only the running month (October).
+    january = self.local(2026, 1, 1).astimezone(datetime.timezone.utc)
+    october = self.local(2026, 10, 1).astimezone(datetime.timezone.utc)
+    now = NOW.astimezone(datetime.timezone.utc)
+
+    def statistics(hass, start, end, ids, period, units, kinds):
+      self.queries.append((start, end, period))
+      months = range(1, 10) if end == october else (range(10, 11) if start == october else range(1, 11))
+      return {stat_id: [{"start": self.local(2026, month, 1).timestamp(), "change": float(month) + self.extra,
+                         "sum": 0.0} for month in months] for stat_id in ids}
+    self.extra = 0.0
+    self.scope["statistics_during_period"] = statistics
+    answer = await self.request({"period": "year"})
+    self.assertEqual(self.queries, [(january, october, "month"), (october, now, "month")])
+    pv = next(entry for entry in answer["entries"] if entry["id"] == "sensor.pv")
+    self.assertEqual(pv["values"], [float(month) for month in range(1, 11)])
+    self.assertEqual(pv["total"], 55.0)
+
+    # Again: only the running month is read, and its new value shows.
+    self.queries.clear()
+    self.extra = 0.5
+    answer = await self.request({"period": "year"})
+    self.assertEqual(self.queries, [(october, now, "month")])
+    pv = next(entry for entry in answer["entries"] if entry["id"] == "sensor.pv")
+    self.assertEqual(pv["values"], [float(month) for month in range(1, 10)] + [10.5])
+
+    # The month's own popup period is not the kept year.
+    self.queries.clear()
+    await self.request({"period": "month"})
+    self.assertEqual(self.queries, [(october, now, "day")])
+
+    # After the keep time the closed months are read again.
+    self.queries.clear()
+    self.clock.now += LIMITS.ENERGY_YEAR_KEEP_S
+    await self.request({"period": "year"})
+    self.assertEqual(self.queries, [(january, october, "month"), (october, now, "month")])
 
   async def test_hours_by_the_clock(self):
     # Datetime starts too; the hour before midnight belongs to no bar.
