@@ -78,6 +78,24 @@ class ScreensaverControlTest(unittest.TestCase):
                 self.assertTrue(entity["select"][key]["name"], f"{path.name} {key}")
                 self.assertEqual(entity["select"][key]["state"], steps, f"{path.name} {key}")
 
+    def test_popup_close_select(self):
+        # An open popup's closing time: its own capability (announced only),
+        # the sleep select's steps, a name in every language.
+        caps = load_module("capabilities")
+        data = {"capabilities": caps.normalise_capabilities({"popup_close": True})}
+        self.assertTrue(caps.supports(data, "popup_close"))
+        self.assertFalse(caps.supports({"capabilities": {}}, "popup_close"))
+        self.assertIn('TOPIC_POPUP_AFTER = "popup_after"', (ROOT / "const.py").read_text(encoding="utf-8"))
+        source = (ROOT / "select.py").read_text(encoding="utf-8")
+        start = source.index('if supports(capabilities, "popup_close"):')
+        block = source[start:source.index('if supports(capabilities, "view_navigation"):', start)]
+        self.assertIn('Tab5SleepSelect(\n            entry, base_topic, TOPIC_POPUP_AFTER,\n'
+                      '            f"{entry_device_id(entry)}_popup_after", "popup_after"', block)
+        for path in [ROOT / "strings.json", *sorted((ROOT / "translations").glob("*.json"))]:
+            select = json.loads(path.read_text(encoding="utf-8"))["entity"]["select"]
+            self.assertTrue(select["popup_after"]["name"], path.name)
+            self.assertEqual(select["popup_after"]["state"], select["sleep_mains"]["state"], path.name)
+
     def test_level(self):
         self.assertIn('"entity_search": 9,', (ROOT / "__init__.py").read_text(encoding="utf-8"))
 

@@ -34,6 +34,7 @@ from .const import (
     TOPIC_DISPLAY_ROTATION,
     TOPIC_DISPLAY_THEME,
     TOPIC_HOME_AFTER,
+    TOPIC_POPUP_AFTER,
     TOPIC_SCREENSAVER_AFTER,
     TOPIC_SLEEP_MAINS,
 )
@@ -70,6 +71,12 @@ async def async_setup_entry(
         entities.append(Tab5SleepSelect(
             entry, base_topic, TOPIC_HOME_AFTER,
             f"{entry_device_id(entry)}_home_after", "home_after", "mdi:home-clock-outline"))
+    # An open popup closes after this time without a touch (panel setting
+    # "Close popup"), "Never" by default.
+    if supports(capabilities, "popup_close"):
+        entities.append(Tab5SleepSelect(
+            entry, base_topic, TOPIC_POPUP_AFTER,
+            f"{entry_device_id(entry)}_popup_after", "popup_after", "mdi:window-restore"))
     if supports(capabilities, "view_navigation"):
         entities.append(HomeTilesViewSelect(entry, base_topic))
     # The Timer sound, unless the panel keeps it on its Audio page (user
