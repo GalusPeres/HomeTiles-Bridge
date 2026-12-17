@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Wyłączony",
+              "rainbow": "Tęcza",
+              "color_cycle": "Zmiana kolorów",
+              "breathe": "Oddychanie",
+              "chase": "Biegnące światło",
+              "sparkle": "Iskrzenie",
+              "fire": "Ogień"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Jasno\u015b\u0107 wy\u015bwietlacza"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} prędkość"
+      },
       "display_brightness": {
         "name": "Jasno\u015b\u0107 wy\u015bwietlacza"
       },

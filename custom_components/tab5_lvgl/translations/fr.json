@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Aucun",
+              "rainbow": "Arc-en-ciel",
+              "color_cycle": "Cycle de couleurs",
+              "breathe": "Respiration",
+              "chase": "Chenillard",
+              "sparkle": "Scintillement",
+              "fire": "Feu"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Luminosit\u00e9 de l'\u00e9cran"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} vitesse"
+      },
       "display_brightness": {
         "name": "Luminosit\u00e9 de l'\u00e9cran"
       },

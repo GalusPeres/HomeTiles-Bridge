@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Spento",
+              "rainbow": "Arcobaleno",
+              "color_cycle": "Ciclo di colori",
+              "breathe": "Respiro",
+              "chase": "Inseguimento",
+              "sparkle": "Scintillio",
+              "fire": "Fuoco"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Luminosità del display"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} velocità"
+      },
       "display_brightness": {
         "name": "Luminosità del display"
       },

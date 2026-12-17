@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Aus",
+              "rainbow": "Regenbogen",
+              "color_cycle": "Farbwechsel",
+              "breathe": "Atmen",
+              "chase": "Lauflicht",
+              "sparkle": "Funkeln",
+              "fire": "Feuer"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Display Helligkeit"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} Geschwindigkeit"
+      },
       "display_brightness": {
         "name": "Display Helligkeit"
       },

@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Desligado",
+              "rainbow": "Arco-íris",
+              "color_cycle": "Ciclo de cores",
+              "breathe": "Respiração",
+              "chase": "Perseguição",
+              "sparkle": "Brilho",
+              "fire": "Fogo"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Brilho da tela"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} velocidade"
+      },
       "display_brightness": {
         "name": "Brilho da tela"
       },

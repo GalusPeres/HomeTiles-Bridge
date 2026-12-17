@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Av",
+              "rainbow": "Regnbåge",
+              "color_cycle": "Färgväxling",
+              "breathe": "Andning",
+              "chase": "Löpljus",
+              "sparkle": "Gnistrande",
+              "fire": "Eld"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Skärmens ljusstyrka"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} hastighet"
+      },
       "display_brightness": {
         "name": "Skärmens ljusstyrka"
       },

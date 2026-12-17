@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Выкл.",
+              "rainbow": "Радуга",
+              "color_cycle": "Смена цветов",
+              "breathe": "Дыхание",
+              "chase": "Бегущий огонь",
+              "sparkle": "Мерцание",
+              "fire": "Огонь"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Яркость дисплея"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} скорость"
+      },
       "display_brightness": {
         "name": "Яркость дисплея"
       },

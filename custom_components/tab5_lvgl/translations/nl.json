@@ -375,6 +375,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Uit",
+              "rainbow": "Regenboog",
+              "color_cycle": "Kleurwissel",
+              "breathe": "Ademen",
+              "chase": "Looplicht",
+              "sparkle": "Fonkelen",
+              "fire": "Vuur"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Schermhelderheid"
       },
@@ -383,6 +398,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} snelheid"
+      },
       "display_brightness": {
         "name": "Schermhelderheid"
       },

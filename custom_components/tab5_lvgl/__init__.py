@@ -353,6 +353,8 @@ from .request_limits import (
 from .sun_times import sun_days, sun_entries
 from .local_io import (
   LOCAL_DEVICE_TYPES,
+  LOCAL_IO_HUMIDITY,
+  LOCAL_IO_LED,
   LOCAL_IO_RELAY,
   LOCAL_IO_TEMPERATURE,
   entry_local_io,
@@ -361,6 +363,7 @@ from .local_io import (
   local_io_legacy_collision_index,
   local_io_migration_target_entity_id,
   local_io_unique_id,
+  local_io_unique_ids,
   normalise_local_devices,
   normalise_local_io,
 )
@@ -1140,7 +1143,8 @@ def _preserved_user_sensor_ids(hass: HomeAssistant, entry: ConfigEntry | None,
     if owner.entry_id == entry.entry_id and incoming_data:
       data.update(incoming_data)
     expected = {local_io_unique_id(entry_device_id(owner), item)
-                for item in data.get(CONF_LOCAL_IO, entry_local_io(owner))}
+                for item in [*data.get(CONF_LOCAL_IO, entry_local_io(owner)), *data.get(CONF_LOCAL_DEVICES, [])]
+                if isinstance(item, dict) and "type" in item and "id" in item}
     for entity_id in tuple(protected):
       entity = registry.async_get(entity_id)
       if (entity is None or entity.platform != DOMAIN or entity.domain != "sensor"
@@ -1207,7 +1211,7 @@ def _runtime_managed_sensor_entity_ids(
     [str(label).strip() for label in device_labels if str(label or "").strip()]
   )
   for descriptor in local_io_descriptors:
-    if descriptor.get("type") != LOCAL_IO_TEMPERATURE:
+    if descriptor.get("type") not in (LOCAL_IO_TEMPERATURE, LOCAL_IO_HUMIDITY):
       continue
     if announced_entity_id := local_io_announced_entity_id(descriptor):
       announced_entity_ids.add(announced_entity_id)
@@ -1299,8 +1303,12 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
     platforms.append("number")
   if supports(merged_capabilities_data(entry), "messages"):
     platforms.extend(MESSAGE_PLATFORMS)
-  if any(item["type"] in LOCAL_DEVICE_TYPES for item in entry_local_io(entry)):
+  types = {item["type"] for item in entry_local_io(entry)}
+  if types & {"button", "encoder"}:
     platforms.extend(INPUT_PLATFORMS)
+  # An LED strip's speed.
+  if LOCAL_IO_LED in types and "number" not in platforms:
+    platforms.append("number")
   return platforms
 
 
@@ -1311,8 +1319,9 @@ def _remove_stale_local_io_entities(hass: HomeAssistant, entry: ConfigEntry) -> 
   local_io_announced = CONF_LOCAL_IO in merged
   legacy_temperature_id = f"{device_id}_external_temperature"
   expected = {
-    local_io_unique_id(device_id, descriptor)
+    unique_id
     for descriptor in entry_local_io(entry)
+    for unique_id in local_io_unique_ids(device_id, descriptor)
   }
   registry = er.async_get(hass)
   stale: List[str] = []
@@ -2132,13 +2141,15 @@ class Tab5Bridge:
       "sensor", LOCAL_IO_TEMPERATURE
     )
     local_relays = self._resolve_local_io_entities("switch", LOCAL_IO_RELAY)
+    local_humidities = self._resolve_local_io_entities("sensor", LOCAL_IO_HUMIDITY)
+    local_strips = self._resolve_local_io_entities("light", LOCAL_IO_LED)
     camera_sources = self._resolve_camera_source_entities()
 
     def lists_of(source: Dict[str, Any]) -> Dict[str, List[str]]:
       # Releases of a set of entries with this panel's own entities.
       return {
-        "sensors": _unique_entities(source["sensors"] + internal_sensors + local_temperatures),
-        "binary_sensors": source["binary_sensors"], "lights": source["lights"],
+        "sensors": _unique_entities(source["sensors"] + internal_sensors + local_temperatures + local_humidities),
+        "binary_sensors": source["binary_sensors"], "lights": _unique_entities(source["lights"] + local_strips),
         "switches": _unique_entities(source["switches"] + local_relays),
         "media_players": source["media_players"], "climates": source["climates"],
         "numbers": source["numbers"], "selects": source["selects"], "datetimes": source["datetimes"],
