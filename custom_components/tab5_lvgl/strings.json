@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Event",
+            "state": {
+              "press": "Pressed",
+              "double_press": "Double pressed",
+              "long_press": "Long pressed",
+              "turn_left": "Turned left",
+              "turn_right": "Turned right"
+            }
+          },
+          "steps": {
+            "name": "Steps"
+          }
+        }
+      }
+    },
     "camera": {
       "local_camera": {
         "name": "Camera Image"

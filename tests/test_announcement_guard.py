@@ -184,6 +184,7 @@ class AnnouncementProcessingTest(unittest.IsolatedAsyncioTestCase):
             "CAPABILITIES": "capabilities",
             "normalise_capabilities": CAPS.normalise_capabilities,
             "normalise_local_io": lambda value: value,
+            "normalise_local_devices": lambda value: value or [],
             "_normalise_topic": lambda value, fallback: (value or fallback).rstrip("/"),
             "_unique_entities": lambda values: list(dict.fromkeys(values)),
             "_split_weather_entities": lambda values: ([], values),

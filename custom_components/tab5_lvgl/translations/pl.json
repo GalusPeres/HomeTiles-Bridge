@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Zdarzenie",
+            "state": {
+              "press": "Naciśnięto",
+              "double_press": "Naciśnięto dwukrotnie",
+              "long_press": "Naciśnięto długo",
+              "turn_left": "Obrócono w lewo",
+              "turn_right": "Obrócono w prawo"
+            }
+          },
+          "steps": {
+            "name": "Kroki"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Powiadomienia"

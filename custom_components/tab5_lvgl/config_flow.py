@@ -54,6 +54,7 @@ from .const import (
   CONF_VACUUMS,
   CONF_HA_PREFIX,
   CONF_LIGHTS,
+  CONF_LOCAL_DEVICES,
   CONF_LOCAL_IO,
   CONF_LOCKS,
   CONF_MANUFACTURER,
@@ -356,7 +357,7 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
       self._abort_if_unique_id_configured()
       new_data = dict(entry.data)
       new_data[CONF_DEVICE_ID] = data[CONF_DEVICE_ID]
-      for key in (CONF_LOCAL_IO, CAPABILITIES):
+      for key in (CONF_LOCAL_IO, CONF_LOCAL_DEVICES, CAPABILITIES):
         if key in data:
           new_data[key] = data[key]
       _LOGGER.info("HomeTiles Bridge linked device %s to the existing entry", data[CONF_DEVICE_ID])

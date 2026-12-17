@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Händelse",
+            "state": {
+              "press": "Tryckt",
+              "double_press": "Dubbeltryckt",
+              "long_press": "Långtryckt",
+              "turn_left": "Vriden åt vänster",
+              "turn_right": "Vriden åt höger"
+            }
+          },
+          "steps": {
+            "name": "Steg"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Meddelanden"

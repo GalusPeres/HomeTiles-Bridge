@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1] / "custom_components" / "tab5_lvgl"
-PLATFORMS = ("binary_sensor", "button", "light", "number", "select", "sensor", "switch", "camera")
+PLATFORMS = ("binary_sensor", "button", "light", "number", "select", "sensor", "switch", "camera", "event")
 EXPECTED = {
     ("binary_sensor", "mqtt_connection"): ("Connection", "Verbindung"),
     ("binary_sensor", "encryption"): ("Encryption", "Verschl\u00fcsselung"),

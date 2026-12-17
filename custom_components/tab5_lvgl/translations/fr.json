@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Événement",
+            "state": {
+              "press": "Appui",
+              "double_press": "Double appui",
+              "long_press": "Appui long",
+              "turn_left": "Tourné à gauche",
+              "turn_right": "Tourné à droite"
+            }
+          },
+          "steps": {
+            "name": "Pas"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Messages"

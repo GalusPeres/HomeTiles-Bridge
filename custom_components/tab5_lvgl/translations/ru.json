@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Событие",
+            "state": {
+              "press": "Нажатие",
+              "double_press": "Двойное нажатие",
+              "long_press": "Долгое нажатие",
+              "turn_left": "Поворот влево",
+              "turn_right": "Поворот вправо"
+            }
+          },
+          "steps": {
+            "name": "Шаги"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Сообщения"

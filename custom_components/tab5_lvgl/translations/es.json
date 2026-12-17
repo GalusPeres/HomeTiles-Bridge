@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Evento",
+            "state": {
+              "press": "Pulsado",
+              "double_press": "Doble pulsación",
+              "long_press": "Pulsación larga",
+              "turn_left": "Girado a la izquierda",
+              "turn_right": "Girado a la derecha"
+            }
+          },
+          "steps": {
+            "name": "Pasos"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Mensajes"

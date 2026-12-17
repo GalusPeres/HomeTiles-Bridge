@@ -204,6 +204,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Gebeurtenis",
+            "state": {
+              "press": "Ingedrukt",
+              "double_press": "Dubbel ingedrukt",
+              "long_press": "Lang ingedrukt",
+              "turn_left": "Naar links gedraaid",
+              "turn_right": "Naar rechts gedraaid"
+            }
+          },
+          "steps": {
+            "name": "Stappen"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Meldingen"

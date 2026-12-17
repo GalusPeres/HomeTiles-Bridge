@@ -27,6 +27,7 @@ def _load_local_io_module():
 
     const = types.ModuleType(f"{package_name}.const")
     const.CONF_LOCAL_IO = "local_io"
+    const.CONF_LOCAL_DEVICES = "local_devices"
     sys.modules[const.__name__] = const
 
     device_helpers = types.ModuleType(f"{package_name}.device_helpers")

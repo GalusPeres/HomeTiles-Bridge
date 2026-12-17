@@ -164,6 +164,7 @@ from .const import (
   CONF_VACUUMS,
   CONF_HA_PREFIX,
   CONF_LIGHTS,
+  CONF_LOCAL_DEVICES,
   CONF_LOCAL_IO,
   CONF_LOCKS,
   CONF_MANUFACTURER,
@@ -351,6 +352,7 @@ from .request_limits import (
 )
 from .sun_times import sun_days, sun_entries
 from .local_io import (
+  LOCAL_DEVICE_TYPES,
   LOCAL_IO_RELAY,
   LOCAL_IO_TEMPERATURE,
   entry_local_io,
@@ -359,6 +361,7 @@ from .local_io import (
   local_io_legacy_collision_index,
   local_io_migration_target_entity_id,
   local_io_unique_id,
+  normalise_local_devices,
   normalise_local_io,
 )
 from .sensor_selection import (
@@ -383,6 +386,9 @@ ASSIST_PLATFORMS = ["assist_satellite", "number"]
 # Forwarded only for panels whose firmware shows messages on its status card
 # (the "messages" capability): one notify entity per panel.
 MESSAGE_PLATFORMS = ["notify"]
+# Forwarded only for panels with a push button or a rotary encoder on their I/O
+# page: one event entity each.
+INPUT_PLATFORMS = ["event"]
 
 MEDIA_COVER_MAX_BYTES = 14000
 # Home Assistant sends SUBSCRIBE packets batched, a moment after async_subscribe
@@ -1293,6 +1299,8 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
     platforms.append("number")
   if supports(merged_capabilities_data(entry), "messages"):
     platforms.extend(MESSAGE_PLATFORMS)
+  if any(item["type"] in LOCAL_DEVICE_TYPES for item in entry_local_io(entry)):
+    platforms.extend(INPUT_PLATFORMS)
   return platforms
 
 
@@ -8108,9 +8116,10 @@ async def _async_process_bridge_config(
     # than user-selected. Unlike the shared entity lists above, an explicit
     # empty list must therefore remove channels that disappeared from firmware.
     # If the field is absent (older firmware), keep the last known list.
-    if CONF_LOCAL_IO in data and existing.get(CONF_LOCAL_IO) != data[CONF_LOCAL_IO]:
-      existing[CONF_LOCAL_IO] = data[CONF_LOCAL_IO]
-      changed = True
+    for key, missing in ((CONF_LOCAL_IO, None), (CONF_LOCAL_DEVICES, [])):
+      if key in data and existing.get(key, missing) != data[key]:
+        existing[key] = data[key]
+        changed = True
     if CAPABILITIES in data and existing.get(CAPABILITIES) != data[CAPABILITIES]:
       existing[CAPABILITIES] = data[CAPABILITIES]
       changed = True
@@ -8362,6 +8371,8 @@ def _payload_to_entry_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     if local_io_raw is None:
       raise ValueError("invalid_local_io")
     data[CONF_LOCAL_IO] = normalise_local_io(local_io_raw)
+    # Firmware before v0.9.12 has none: a panel set back to it loses them.
+    data[CONF_LOCAL_DEVICES] = normalise_local_devices(payload.get(CONF_LOCAL_DEVICES))
   return data
 
 

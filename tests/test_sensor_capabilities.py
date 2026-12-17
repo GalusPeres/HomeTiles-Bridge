@@ -8,6 +8,7 @@ import re
 import types
 import unittest
 
+from test_local_io_smoke import LOCAL_IO
 from test_view_navigation import ROOT, load_module
 
 CAPS = load_module("capabilities")
@@ -70,6 +71,7 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
             "CAPABILITIES": "capabilities",
             "normalise_capabilities": CAPS.normalise_capabilities,
             "normalise_local_io": lambda value: value,
+            "normalise_local_devices": LOCAL_IO.normalise_local_devices,
             "_normalise_topic": lambda value, fallback: value or fallback,
             "_unique_entities": lambda values: list(dict.fromkeys(values)),
             "_split_weather_entities": lambda values: ([], values),
@@ -115,6 +117,16 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
         bad = dict(payload, capabilities={"battery_soc": "false"})
         await scope["_async_process_bridge_config"](hass, bad)
         self.assertEqual(len(updates), 1)
+        # Push buttons and encoders come in a list of their own: stored once,
+        # and gone again when the panel goes back to firmware without it.
+        knob = {"id": "encoder_1", "type": "encoder", "name": "Knob",
+                "entity_id": "event.panel_knob", "button": True}
+        announced = dict(payload, local_devices=[knob])
+        await scope["_async_process_bridge_config"](hass, announced)
+        await scope["_async_process_bridge_config"](hass, announced)
+        self.assertEqual((len(updates), entry.data["local_devices"]), (2, [knob]))
+        await scope["_async_process_bridge_config"](hass, payload)
+        self.assertEqual((len(updates), entry.data["local_devices"]), (3, []))
 
     def test_actual_registry_migration_is_owned_capability_based_and_idempotent(self):
         def entity(entity_id, unique_id, entry="this", platform="tab5_lvgl", domain="sensor"):
@@ -175,6 +187,7 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
             "CAPABILITIES": "capabilities",
             "normalise_capabilities": CAPS.normalise_capabilities,
             "normalise_local_io": lambda value: value,
+            "normalise_local_devices": LOCAL_IO.normalise_local_devices,
             "_normalise_topic": lambda value, fallback: value or fallback,
             "_unique_entities": lambda values: list(dict.fromkeys(values)),
             "_split_weather_entities": lambda values: ([], values),
