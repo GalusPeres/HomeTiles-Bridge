@@ -13,10 +13,12 @@
         "title": "Panel by IP address",
         "description": "Press Pair on the panel first (Settings > System > Security), then enter its IP address here. The panel shows it under Settings > WiFi. Tip: give the panel a fixed IP address in your router.",
         "data": {
-          "host": "IP address of the panel"
+          "host": "IP address of the panel",
+          "advertise_host": "Address of Home Assistant for the panel (optional)"
         },
         "data_description": {
-          "host": "For example 192.168.1.50"
+          "host": "For example 192.168.1.50",
+          "advertise_host": "Only when the panel cannot reach the address Home Assistant detects itself, for example Home Assistant in a container without host networking. Enter the IPv4 address at which the panel reaches Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "The panel's firmware cannot connect directly yet. Update the panel first.",
       "invalid_host": "Enter the panel's IP address, for example 192.168.1.50.",
       "link_press_pair": "Pair is not pressed on the panel (or its two minutes are over). Press Pair on the panel first (Settings > System > Security), then submit again.",
-      "link_window_closed": "The panel no longer accepts the connection. Press Pair on the panel again and add it within two minutes."
+      "link_window_closed": "The panel no longer accepts the connection. Press Pair on the panel again and add it within two minutes.",
+      "invalid_advertise_host": "Enter an IPv4 address, for example 192.168.1.10, or leave the field empty."
     },
     "abort": {
       "missing_device_id": "The discovered device did not send a valid identifier.",
@@ -113,7 +116,8 @@
       "link_failed": "The panel did not answer or the pairing was cancelled. Pair again on the panel under Settings > System > Security, or add it here once more.",
       "link_rejected": "Rejected. The panel was not added.",
       "link_press_pair": "Press Pair on the panel under Settings > System > Security; it then appears here.",
-      "link_switched": "Done. The panel is now connected directly and encrypted."
+      "link_switched": "Done. The panel is now connected directly and encrypted.",
+      "link_unreachable": "The panel was sent the address {host}:{port} but did not connect to it. Check that the panel can reach this address and TCP port: a firewall between the networks, or Home Assistant in a container that does not publish the port or has another address. Then press Pair on the panel again and add it once more."
     }
   },
   "options": {
@@ -134,7 +138,11 @@
           "ha_prefix": "HA entity prefix",
           "device_name": "Device name (optional)",
           "manufacturer": "Manufacturer (optional)",
-          "model": "Model (optional)"
+          "model": "Model (optional)",
+          "advertise_host": "Address of Home Assistant for the panel (optional)"
+        },
+        "data_description": {
+          "advertise_host": "Only when the panel cannot reach the address Home Assistant detects itself. Camera and audio streams use it at once; the panel keeps the connection address it got when it was added, so add it again to change that one."
         }
       },
       "entities": {
@@ -188,13 +196,24 @@
         "data": {
           "remove_pairing": "Turn off encryption"
         }
+      },
+      "network": {
+        "title": "Network ports",
+        "description": "The panels connect to Home Assistant on these TCP ports. Empty means the first free port of the range (connection 8140–8147, camera and audio 8124–8131). Set a port ({port_min}–{port_max}) when a firewall rule or a container's port mapping has to name it.\n\nA change takes effect after Home Assistant restarts. A panel that is already connected keeps the connection port it got when it was added; add it again after changing that port.",
+        "data": {
+          "link_port": "Connection port",
+          "stream_port": "Camera and audio port"
+        }
       }
     },
     "error": {
       "invalid_scene_map": "Aliases must follow the pattern alias=entity_id (one per line).",
       "invalid_editable_entities": "Choose compatible Number, Select or Date/Time entities.",
       "pairing_nothing_selected": "Nothing changed. Tick the box to turn encryption off.",
-      "invalid_access_codes": "Up to 10 codes separated by commas, each at most 32 characters."
+      "invalid_access_codes": "Up to 10 codes separated by commas, each at most 32 characters.",
+      "invalid_advertise_host": "Enter an IPv4 address, for example 192.168.1.10, or leave the field empty.",
+      "invalid_listen_port": "Enter a port between 1024 and 65535, or leave the field empty.",
+      "listen_ports_equal": "The two ports must be different."
     },
     "abort": {
       "pairing_removed": "Encryption turned off. The display turns it off too when it connects.",

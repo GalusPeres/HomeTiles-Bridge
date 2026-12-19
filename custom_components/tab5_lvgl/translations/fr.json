@@ -13,10 +13,12 @@
         "title": "Écran par adresse IP",
         "description": "Touchez d'abord « Appairer » sur l'écran (Paramètres > Système > Sécurité), puis saisissez ici son adresse IP. L'écran l'affiche sous Paramètres > WiFi. Conseil : donnez à l'écran une adresse IP fixe dans votre routeur.",
         "data": {
-          "host": "Adresse IP de l'écran"
+          "host": "Adresse IP de l'écran",
+          "advertise_host": "Adresse de Home Assistant pour l'écran (facultatif)"
         },
         "data_description": {
-          "host": "Par exemple 192.168.1.50"
+          "host": "Par exemple 192.168.1.50",
+          "advertise_host": "Uniquement si l'écran ne peut pas joindre l'adresse que Home Assistant détecte lui-même, par exemple avec Home Assistant dans un conteneur sans réseau hôte. Saisissez l'adresse IPv4 à laquelle l'écran joint Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "Le firmware de l'\u00e9cran ne permet pas encore la connexion directe. Mettez d'abord l'\u00e9cran \u00e0 jour.",
       "invalid_host": "Saisissez l'adresse IP de l'écran, par exemple 192.168.1.50.",
       "link_press_pair": "« Appairer » n'a pas été touché sur l'écran (ou ses deux minutes sont écoulées). Touchez d'abord « Appairer » sur l'écran (Paramètres > Système > Sécurité), puis validez à nouveau.",
-      "link_window_closed": "L'\u00e9cran n'accepte plus la connexion. Touchez \u00e0 nouveau \u00ab Appairer \u00bb sur l'\u00e9cran et ajoutez-le dans les deux minutes."
+      "link_window_closed": "L'écran n'accepte plus la connexion. Touchez à nouveau « Appairer » sur l'écran et ajoutez-le dans les deux minutes.",
+      "invalid_advertise_host": "Saisissez une adresse IPv4, par exemple 192.168.1.10, ou laissez le champ vide."
     },
     "abort": {
       "missing_device_id": "L'appareil d\u00e9tect\u00e9 n'a pas envoy\u00e9 d'identifiant valide.",
@@ -113,7 +116,8 @@
       "link_failed": "L'\u00e9cran n'a pas r\u00e9pondu ou l'appairage a \u00e9t\u00e9 annul\u00e9. Appairez \u00e0 nouveau sur l'\u00e9cran sous Param\u00e8tres > Syst\u00e8me > S\u00e9curit\u00e9, ou ajoutez-le ici une nouvelle fois.",
       "link_rejected": "Refus\u00e9. L'\u00e9cran n'a pas \u00e9t\u00e9 ajout\u00e9.",
       "link_press_pair": "Touchez \u00ab Appairer \u00bb sur l'\u00e9cran sous Param\u00e8tres > Syst\u00e8me > S\u00e9curit\u00e9 ; il appara\u00eet ensuite ici.",
-      "link_switched": "Termin\u00e9. L'\u00e9cran est maintenant connect\u00e9 directement et chiffr\u00e9."
+      "link_switched": "Terminé. L'écran est maintenant connecté directement et chiffré.",
+      "link_unreachable": "L'écran a reçu l'adresse {host}:{port} mais ne s'y est pas connecté. Vérifiez que l'écran peut joindre cette adresse et ce port TCP : un pare-feu entre les réseaux, ou Home Assistant dans un conteneur qui ne publie pas le port ou a une autre adresse. Appuyez ensuite de nouveau sur Appairer sur l'écran et ajoutez-le encore une fois."
     }
   },
   "options": {
@@ -134,7 +138,11 @@
           "ha_prefix": "Pr\u00e9fixe des entit\u00e9s HA",
           "device_name": "Nom de l'appareil (facultatif)",
           "manufacturer": "Fabricant (facultatif)",
-          "model": "Mod\u00e8le (facultatif)"
+          "model": "Modèle (facultatif)",
+          "advertise_host": "Adresse de Home Assistant pour l'écran (facultatif)"
+        },
+        "data_description": {
+          "advertise_host": "Uniquement si l'écran ne peut pas joindre l'adresse que Home Assistant détecte lui-même. Les flux caméra et audio l'utilisent aussitôt ; l'écran garde l'adresse de connexion reçue lors de son ajout, ajoutez-le donc de nouveau pour la changer."
         }
       },
       "entities": {
@@ -188,13 +196,24 @@
         "data": {
           "remove_pairing": "D\u00e9sactiver le chiffrement"
         }
+      },
+      "network": {
+        "title": "Ports réseau",
+        "description": "Les écrans se connectent à Home Assistant sur ces ports TCP. Vide signifie le premier port libre de la plage (connexion 8140–8147, caméra et audio 8124–8131). Fixez un port ({port_min}–{port_max}) lorsqu'une règle de pare-feu ou la publication de ports d'un conteneur doit le nommer.\n\nLe changement prend effet après le redémarrage de Home Assistant. Un écran déjà connecté garde le port de connexion reçu lors de son ajout ; ajoutez-le de nouveau après avoir changé ce port.",
+        "data": {
+          "link_port": "Port de connexion",
+          "stream_port": "Port caméra et audio"
+        }
       }
     },
     "error": {
       "invalid_scene_map": "Les alias doivent suivre le mod\u00e8le alias=entity_id (un par ligne).",
       "invalid_editable_entities": "Choisissez des entit\u00e9s Nombre, S\u00e9lection ou Date/heure compatibles.",
       "pairing_nothing_selected": "Rien n'a chang\u00e9. Cochez la case pour d\u00e9sactiver le chiffrement.",
-      "invalid_access_codes": "Jusqu'\u00e0 10 codes s\u00e9par\u00e9s par des virgules, chacun de 32 caract\u00e8res au plus."
+      "invalid_access_codes": "Jusqu'à 10 codes séparés par des virgules, chacun de 32 caractères au plus.",
+      "invalid_advertise_host": "Saisissez une adresse IPv4, par exemple 192.168.1.10, ou laissez le champ vide.",
+      "invalid_listen_port": "Saisissez un port entre 1024 et 65535, ou laissez le champ vide.",
+      "listen_ports_equal": "Les deux ports doivent être différents."
     },
     "abort": {
       "pairing_removed": "Chiffrement d\u00e9sactiv\u00e9. L'\u00e9cran le d\u00e9sactive aussi lorsqu'il se connecte.",
