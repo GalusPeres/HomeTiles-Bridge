@@ -13,10 +13,12 @@
         "title": "Painel por endereço IP",
         "description": "Pressione Pair no painel primeiro (Settings > System > Security) e depois digite aqui o endereço IP dele. O painel o mostra em Settings > WiFi. Dica: dê ao painel um endereço IP fixo no seu roteador.",
         "data": {
-          "host": "Endereço IP do painel"
+          "host": "Endereço IP do painel",
+          "advertise_host": "Endereço do Home Assistant para o painel (opcional)"
         },
         "data_description": {
-          "host": "Por exemplo 192.168.1.50"
+          "host": "Por exemplo 192.168.1.50",
+          "advertise_host": "Somente quando o painel não alcança o endereço que o Home Assistant detecta sozinho, por exemplo com o Home Assistant em um contêiner sem rede do host. Informe o endereço IPv4 pelo qual o painel alcança o Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "O firmware do painel ainda não consegue se conectar diretamente. Atualize o painel primeiro.",
       "invalid_host": "Digite o endereço IP do painel, por exemplo 192.168.1.50.",
       "link_press_pair": "Pair não foi pressionado no painel (ou os dois minutos já passaram). Pressione Pair no painel primeiro (Settings > System > Security) e envie de novo.",
-      "link_window_closed": "O painel não aceita mais a conexão. Pressione Pair no painel de novo e adicione-o em até dois minutos."
+      "link_window_closed": "O painel não aceita mais a conexão. Pressione Pair no painel de novo e adicione-o em até dois minutos.",
+      "invalid_advertise_host": "Informe um endereço IPv4, por exemplo 192.168.1.10, ou deixe o campo vazio."
     },
     "abort": {
       "missing_device_id": "O dispositivo descoberto não enviou um identificador válido.",
@@ -134,7 +137,11 @@
           "ha_prefix": "Prefixo das entidades do HA",
           "device_name": "Nome do dispositivo (opcional)",
           "manufacturer": "Fabricante (opcional)",
-          "model": "Modelo (opcional)"
+          "model": "Modelo (opcional)",
+          "advertise_host": "Endereço do Home Assistant para o painel (opcional)"
+        },
+        "data_description": {
+          "advertise_host": "Somente quando o painel não alcança o endereço que o Home Assistant detecta sozinho. Os streams de câmera e áudio o usam imediatamente; o painel mantém o endereço de conexão que recebeu ao ser adicionado, então adicione-o novamente para alterá-lo."
         }
       },
       "entities": {
@@ -188,13 +195,24 @@
         "data": {
           "remove_pairing": "Desativar a criptografia"
         }
+      },
+      "network": {
+        "title": "Portas de rede",
+        "description": "Os painéis se conectam ao Home Assistant por estas portas TCP. Vazio significa a primeira porta livre do intervalo (conexão 8140–8147, câmera e áudio 8124–8131). Defina uma porta ({port_min}–{port_max}) quando uma regra de firewall ou o mapeamento de portas de um contêiner precisar indicá-la.\n\nA alteração vale após reiniciar o Home Assistant. Um painel já conectado mantém a porta de conexão que recebeu ao ser adicionado; adicione-o novamente depois de alterar essa porta.",
+        "data": {
+          "link_port": "Porta de conexão",
+          "stream_port": "Porta de câmera e áudio"
+        }
       }
     },
     "error": {
       "invalid_scene_map": "Os apelidos devem seguir o padrão alias=entity_id (um por linha).",
       "invalid_editable_entities": "Escolha entidades compatíveis de número, seleção ou data/hora.",
       "pairing_nothing_selected": "Nada mudou. Marque a caixa para desativar a criptografia.",
-      "invalid_access_codes": "Até 10 códigos separados por vírgulas, cada um com no máximo 32 caracteres."
+      "invalid_access_codes": "Até 10 códigos separados por vírgulas, cada um com no máximo 32 caracteres.",
+      "invalid_advertise_host": "Informe um endereço IPv4, por exemplo 192.168.1.10, ou deixe o campo vazio.",
+      "invalid_listen_port": "Informe uma porta entre 1024 e 65535, ou deixe o campo vazio.",
+      "listen_ports_equal": "As duas portas devem ser diferentes."
     },
     "abort": {
       "pairing_removed": "Criptografia desativada. A tela também a desativa quando se conecta.",

@@ -45,6 +45,8 @@ Home Assistant 2026.11 replaced HACS with its own Marketplace; before that versi
    - Settings > Devices & Services > Add Integration
    - Search for "HomeTiles Bridge"
    - A panel whose Pair button was pressed (Settings > System > Security) appears under Discovered. Where mDNS does not reach Home Assistant (Docker without host networking, VLANs), press Pair on the panel, then choose "Panel by IP address (direct connection)" and enter its IP address; "Manually over MQTT" is the form for MQTT panels.
+   - Home Assistant in a container without host networking: the Bridge would send the panel the container's address, which the panel cannot reach. Enter the address the panel reaches Home Assistant at in the same form ("Address of Home Assistant for the panel"), and publish TCP ports 8140–8147 (and 8124–8131 for camera and audio) of the container. The address can be changed later in the panel's options under "Panel settings".
+   - Fixed ports: the Bridge takes the first free port of 8140–8147 for the connection and of 8124–8131 for camera and audio. To name one port each in a firewall rule or a port mapping, open "Configure" on the "HomeTiles Bridge" entry and set them under "Network ports"; they apply after a restart of Home Assistant.
 
 ### Manual Installation
 

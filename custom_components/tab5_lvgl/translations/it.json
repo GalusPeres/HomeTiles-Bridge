@@ -13,10 +13,12 @@
         "title": "Pannello tramite indirizzo IP",
         "description": "Premi prima Pair sul pannello (Settings > System > Security), poi inserisci qui il suo indirizzo IP. Il pannello lo mostra in Settings > WiFi. Suggerimento: assegna al pannello un indirizzo IP fisso nel router.",
         "data": {
-          "host": "Indirizzo IP del pannello"
+          "host": "Indirizzo IP del pannello",
+          "advertise_host": "Indirizzo di Home Assistant per il pannello (facoltativo)"
         },
         "data_description": {
-          "host": "Per esempio 192.168.1.50"
+          "host": "Per esempio 192.168.1.50",
+          "advertise_host": "Solo se il pannello non raggiunge l'indirizzo che Home Assistant rileva da solo, ad esempio con Home Assistant in un container senza rete host. Inserisci l'indirizzo IPv4 al quale il pannello raggiunge Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "Il firmware del pannello non può ancora collegarsi direttamente. Aggiorna prima il pannello.",
       "invalid_host": "Inserisci l'indirizzo IP del pannello, per esempio 192.168.1.50.",
       "link_press_pair": "Pair non è stato premuto sul pannello (o i suoi due minuti sono scaduti). Premi prima Pair sul pannello (Settings > System > Security), poi invia di nuovo.",
-      "link_window_closed": "Il pannello non accetta più la connessione. Premi di nuovo Pair sul pannello e aggiungilo entro due minuti."
+      "link_window_closed": "Il pannello non accetta più la connessione. Premi di nuovo Pair sul pannello e aggiungilo entro due minuti.",
+      "invalid_advertise_host": "Inserisci un indirizzo IPv4, ad esempio 192.168.1.10, oppure lascia il campo vuoto."
     },
     "abort": {
       "missing_device_id": "Il dispositivo rilevato non ha inviato un identificativo valido.",
@@ -134,7 +137,11 @@
           "ha_prefix": "Prefisso delle entità HA",
           "device_name": "Nome del dispositivo (facoltativo)",
           "manufacturer": "Produttore (facoltativo)",
-          "model": "Modello (facoltativo)"
+          "model": "Modello (facoltativo)",
+          "advertise_host": "Indirizzo di Home Assistant per il pannello (facoltativo)"
+        },
+        "data_description": {
+          "advertise_host": "Solo se il pannello non raggiunge l'indirizzo che Home Assistant rileva da solo. I flussi di videocamera e audio lo usano subito; il pannello mantiene l'indirizzo di connessione ricevuto quando è stato aggiunto, quindi aggiungilo di nuovo per cambiarlo."
         }
       },
       "entities": {
@@ -188,13 +195,24 @@
         "data": {
           "remove_pairing": "Disattiva la crittografia"
         }
+      },
+      "network": {
+        "title": "Porte di rete",
+        "description": "I pannelli si collegano a Home Assistant su queste porte TCP. Vuoto significa la prima porta libera dell'intervallo (connessione 8140–8147, videocamera e audio 8124–8131). Imposta una porta ({port_min}–{port_max}) quando una regola del firewall o la pubblicazione delle porte di un container deve indicarla.\n\nLa modifica ha effetto dopo il riavvio di Home Assistant. Un pannello già collegato mantiene la porta di connessione ricevuta quando è stato aggiunto; aggiungilo di nuovo dopo aver cambiato quella porta.",
+        "data": {
+          "link_port": "Porta di connessione",
+          "stream_port": "Porta per videocamera e audio"
+        }
       }
     },
     "error": {
       "invalid_scene_map": "Gli alias devono seguire lo schema alias=entity_id (uno per riga).",
       "invalid_editable_entities": "Scegli entità compatibili di tipo numero, selezione o data/ora.",
       "pairing_nothing_selected": "Nessuna modifica. Spunta la casella per disattivare la crittografia.",
-      "invalid_access_codes": "Fino a 10 codici separati da virgole, ciascuno di al massimo 32 caratteri."
+      "invalid_access_codes": "Fino a 10 codici separati da virgole, ciascuno di al massimo 32 caratteri.",
+      "invalid_advertise_host": "Inserisci un indirizzo IPv4, ad esempio 192.168.1.10, oppure lascia il campo vuoto.",
+      "invalid_listen_port": "Inserisci una porta tra 1024 e 65535, oppure lascia il campo vuoto.",
+      "listen_ports_equal": "Le due porte devono essere diverse."
     },
     "abort": {
       "pairing_removed": "Crittografia disattivata. Anche il display la disattiva quando si collega.",

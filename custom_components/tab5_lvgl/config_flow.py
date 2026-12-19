@@ -23,7 +23,7 @@ from homeassistant.helpers.network import get_url
 
 from . import link_mqtt
 from .access_helpers import parse_access_codes
-from .advertise_host import advertised_host
+from .advertise_host import CONF_ADVERTISE_HOST, advertise_host_input, advertised_host
 from .binary_sensor_helpers import split_binary_sensor_entities
 from .panel_auth import ERROR_CANNOT_CONNECT, async_link_info, async_push_credentials, async_push_link
 from .capabilities import CAPABILITIES
@@ -33,6 +33,7 @@ from .control_helpers import ACTION_DOMAINS, SWITCH_DOMAINS, build_action_map, e
 from .editable_helpers import (EDITABLE_LISTS, EDITABLE_DOMAINS, NUMBER_DOMAINS, SELECT_DOMAINS, DATETIME_DOMAINS, editable_selection, domain_of, build_editable_payload, build_editable_service_call, add_number_history, MAX_CONTROL_BYTES)
 from .camera_sources import BRIDGE_DEVICE_ID
 from .device_helpers import BRIDGE_ENTRY_KEY, is_bridge_entry, panel_entries
+from .listen_ports import CONF_LINK_PORT, CONF_STREAM_PORT, PORT_MAX, PORT_MIN, fixed_port, port_input
 from .const import (
   CONF_NUMBERS, CONF_SELECTS, CONF_DATETIMES,
   CONF_ACCESS_CODES,
@@ -165,6 +166,8 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
   _link_task: Optional[asyncio.Task] = None
   # An entry set up over MQTT that this dialog switches to the link.
   _link_entry_id: Optional[str] = None
+  # The address typed in "link_ip" for a panel that cannot reach the detected one.
+  _link_advertise_host: str = ""
   # Removes this card when the panel's pair window has run out.
   _link_card_unsub: Optional[Callable[[], None]] = None
   # Removes the number card when the panel ends the pairing (Cancel there).
@@ -231,11 +234,15 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """
     errors: Dict[str, str] = {}
     typed = str((user_input or {}).get(CONF_PANEL_HOST) or "").strip()
+    typed_advertise = str((user_input or {}).get(CONF_ADVERTISE_HOST) or "").strip()
     if user_input is not None:
       host = _panel_host_input(typed)
+      advertise = advertise_host_input(typed_advertise)
       if not host:
         errors[CONF_PANEL_HOST] = "invalid_host"
-      else:
+      if advertise is None:
+        errors[CONF_ADVERTISE_HOST] = "invalid_advertise_host"
+      if not errors:
         info, error = await _async_panel_link_info(self.hass, host)
         if error:
           errors["base"] = error
@@ -248,6 +255,7 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
           from . import async_ensure_link_runtime
           await async_ensure_link_runtime(self.hass)
           self._discovered_host = host
+          self._link_advertise_host = advertise or ""
           self._discovered_device_id = device_id
           self._discovered_name = info["name"] or device_id
           self._discovered_model = info["model"]
@@ -264,7 +272,10 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
           return await self.async_step_link_confirm()
     return self.async_show_form(
       step_id="link_ip",
-      data_schema=vol.Schema({vol.Required(CONF_PANEL_HOST, default=typed): str}),
+      data_schema=vol.Schema({
+        vol.Required(CONF_PANEL_HOST, default=typed): str,
+        vol.Optional(CONF_ADVERTISE_HOST, description={"suggested_value": typed_advertise}): str,
+      }),
       errors=errors,
     )
 
@@ -631,9 +642,12 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         values.update(existing.options or {})
         base = _entry_base_topic(existing)
         prefix = _normalise_topic(values.get(CONF_HA_PREFIX), DEFAULT_PREFIX)
+      advertise = self._link_advertise_host or str(
+        ((existing.data if existing is not None else None) or {}).get(CONF_ADVERTISE_HOST) or "")
       self._close_link()
       pending = runtime.begin_setup(str(self._discovered_device_id), base, prefix)
-      error = await _push_link_to_device(self.hass, self._discovered_host, runtime.port, base, prefix)
+      error = await _push_link_to_device(
+        self.hass, self._discovered_host, runtime.port, base, prefix, advertise)
       if error:
         pending.close()
         _LOGGER.warning("HomeTiles Bridge could not set up the link of %s (%s): %s",
@@ -649,6 +663,8 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
           CONF_DEVICE_ID: self._discovered_device_id,
           CONF_TRANSPORT: TRANSPORT_LINK,
         }
+        if advertise:
+          data[CONF_ADVERTISE_HOST] = advertise
         if self._discovered_name:
           data[CONF_DEVICE_NAME] = self._discovered_name
         if self._discovered_model:
@@ -762,6 +778,8 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
       data[CONF_TRANSPORT] = TRANSPORT_LINK
       data[CONF_BASE_TOPIC] = link_data.get(CONF_BASE_TOPIC, data.get(CONF_BASE_TOPIC))
       data[CONF_HA_PREFIX] = link_data.get(CONF_HA_PREFIX, data.get(CONF_HA_PREFIX))
+      if link_data.get(CONF_ADVERTISE_HOST):
+        data[CONF_ADVERTISE_HOST] = link_data[CONF_ADVERTISE_HOST]
       self.hass.config_entries.async_update_entry(
         existing, data=data, options=without_pairing(existing.options),
       )
@@ -851,7 +869,8 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
   @classmethod
   @callback
   def async_supports_options_flow(cls, config_entry: config_entries.ConfigEntry) -> bool:
-    return not is_bridge_entry(config_entry)
+    # The Bridge's own entry has its ports (Tab5OptionsFlowHandler.async_step_network).
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -861,10 +880,42 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class Tab5OptionsFlowHandler(config_entries.OptionsFlow):
 
   async def async_step_init(self, user_input: Dict[str, Any] | None = None):
+    if is_bridge_entry(self.config_entry):
+      return await self.async_step_network()
     return self.async_show_menu(
       step_id="init",
       menu_options=["panel", "entities", "access_codes", "energy", "security"],
       description_placeholders={"security": _security_state(self.hass, self.config_entry)},
+    )
+
+  # ---- The Bridge's own entry: its TCP ports (listen_ports.py) ----
+
+  async def async_step_network(self, user_input: Dict[str, Any] | None = None):
+    """Fix the link and the stream port; the listeners start with Home Assistant."""
+    errors: Dict[str, str] = {}
+    current = dict(self.config_entry.options or {})
+    shown = {key: str(fixed_port(current, key) or "") for key in (CONF_LINK_PORT, CONF_STREAM_PORT)}
+
+    if user_input is not None:
+      shown = {key: str(user_input.get(key) or "").strip() for key in shown}
+      ports = {key: port_input(text) for key, text in shown.items()}
+      for key, port in ports.items():
+        if port is None:
+          errors[key] = "invalid_listen_port"
+      if not errors and ports[CONF_LINK_PORT] and ports[CONF_LINK_PORT] == ports[CONF_STREAM_PORT]:
+        errors[CONF_STREAM_PORT] = "listen_ports_equal"
+      if not errors:
+        updated = {key: value for key, value in current.items() if key not in ports}
+        updated.update({key: port for key, port in ports.items() if port})
+        return self.async_create_entry(title="", data=updated)
+
+    return self.async_show_form(
+      step_id="network",
+      data_schema=vol.Schema({
+        vol.Optional(key, description={"suggested_value": text}): str for key, text in shown.items()
+      }),
+      description_placeholders={"port_min": str(PORT_MIN), "port_max": str(PORT_MAX)},
+      errors=errors,
     )
 
   # ---- Section 1: Panel settings ----
@@ -876,17 +927,25 @@ class Tab5OptionsFlowHandler(config_entries.OptionsFlow):
     if user_input is not None:
       base = _normalise_topic(user_input.get(CONF_BASE_TOPIC, current.get(CONF_BASE_TOPIC)), DEFAULT_BASE)
       prefix = _normalise_topic(user_input.get(CONF_HA_PREFIX, current.get(CONF_HA_PREFIX)), DEFAULT_PREFIX)
-      updated = dict(current)
-      updated[CONF_BASE_TOPIC] = base
-      updated[CONF_HA_PREFIX] = prefix
-      for key in (CONF_DEVICE_NAME, CONF_MANUFACTURER, CONF_MODEL):
-        val = (user_input.get(key) or "").strip()
-        if val:
-          updated[key] = val
+      advertise = advertise_host_input(user_input.get(CONF_ADVERTISE_HOST))
+      if advertise is None:
+        errors[CONF_ADVERTISE_HOST] = "invalid_advertise_host"
+      else:
+        updated = dict(current)
+        updated[CONF_BASE_TOPIC] = base
+        updated[CONF_HA_PREFIX] = prefix
+        for key in (CONF_DEVICE_NAME, CONF_MANUFACTURER, CONF_MODEL):
+          val = (user_input.get(key) or "").strip()
+          if val:
+            updated[key] = val
+          else:
+            updated.pop(key, None)
+        if advertise:
+          updated[CONF_ADVERTISE_HOST] = advertise
         else:
-          updated.pop(key, None)
-      self.hass.config_entries.async_update_entry(self.config_entry, data=updated)
-      return self.async_create_entry(title="", data={})
+          updated.pop(CONF_ADVERTISE_HOST, None)
+        self.hass.config_entries.async_update_entry(self.config_entry, data=updated)
+        return self.async_create_entry(title="", data={})
 
     return self.async_show_form(
       step_id="panel",
@@ -896,6 +955,10 @@ class Tab5OptionsFlowHandler(config_entries.OptionsFlow):
         vol.Optional(CONF_DEVICE_NAME, default=current.get(CONF_DEVICE_NAME, "")): str,
         vol.Optional(CONF_MANUFACTURER, default=current.get(CONF_MANUFACTURER, "")): str,
         vol.Optional(CONF_MODEL, default=current.get(CONF_MODEL, "")): str,
+        vol.Optional(
+          CONF_ADVERTISE_HOST,
+          description={"suggested_value": (user_input or current).get(CONF_ADVERTISE_HOST, "")},
+        ): str,
       }),
       errors=errors,
     )
@@ -1419,8 +1482,8 @@ def _ha_url_host(hass: HomeAssistant, prefer_external: bool) -> str:
   return _host_from_url(url)
 
 
-def _source_ip_for_target(target_host: str | None) -> str:
-  override = advertised_host(None)
+def _source_ip_for_target(target_host: str | None, configured: str | None = None) -> str:
+  override = advertised_host(None, configured)
   if override:
     return override
   try:
@@ -1683,6 +1746,7 @@ async def _push_link_to_device(
   port: int,
   base_topic: str,
   ha_prefix: str,
+  advertise_host: str = "",
 ) -> Optional[str]:
   """Send the Bridge's link address with POST /api/link (panel_auth.py).
 
@@ -1691,7 +1755,7 @@ async def _push_link_to_device(
   Assistant on the panel's network, like the camera stream URL. Returns None
   on success or a config flow error code.
   """
-  host = _source_ip_for_target(device_host) or _ha_url_host(hass, prefer_external=False)
+  host = _source_ip_for_target(device_host, advertise_host) or _ha_url_host(hass, prefer_external=False)
   if not host:
     return ERROR_CANNOT_CONNECT
   session = async_get_clientsession(hass)
