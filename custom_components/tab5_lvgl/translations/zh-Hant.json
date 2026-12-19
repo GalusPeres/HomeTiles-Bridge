@@ -504,6 +504,24 @@
     "assist_not_connected": {
       "message": "無法存取顯示器的麥克風：加密連線尚未就緒。"
     },
+    "announcement_not_sent": {
+      "message": "公告無法送達面板：面板離線或加密連線尚未就緒。"
+    },
+    "announcement_not_played": {
+      "message": "面板無法播放公告（{error}）。"
+    },
+    "announcement_unavailable": {
+      "message": "面板無法播放公告：面板離線。"
+    },
+    "announcement_no_speaker": {
+      "message": "沒有喇叭播放公告：請在面板的「音訊」頁面上開啟面板的喇叭或用於助理回答的喇叭。"
+    },
+    "announcement_timeout": {
+      "message": "面板未能及時回報已播放公告。"
+    },
+    "assist_announcing": {
+      "message": "面板正在播放公告。請在播放結束後重試。"
+    },
     "view_unavailable": {
       "message": "顯示器離線或其檢視目錄尚未就緒。"
     },
