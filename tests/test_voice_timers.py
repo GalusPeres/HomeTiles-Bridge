@@ -418,22 +418,9 @@ class SatelliteTimersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.manager.calls, [("cancel", TIMER_ID)])
         await satellite.async_will_remove_from_hass()
 
-    async def test_no_speech_without_announcements(self):
-        # Without announcements on the satellite the panel's chime alone tells it.
-        satellite = await self.start()
-        satellite.handle_timer_event("finished", Timer(name="Pasta", language="de"))
-        await self.request({"v": 1, "op": "speak", "id": TIMER_ID})
-        self.assertEqual(satellite.announced, [])
-        await satellite.async_will_remove_from_hass()
-
     async def test_speak_after_ringing(self):
+        # The satellite announces, so a finished timer is always spoken.
         satellite = await self.start()
-
-        async def announce(self, announcement):
-            pass
-
-        # A satellite with announcements (its own async_announce).
-        satellite.__class__ = type("AnnouncingSatellite", (type(satellite),), {"async_announce": announce})
         satellite.handle_timer_event("finished", Timer(name="Pasta", language="de"))
         await self.request({"v": 1, "op": "speak", "id": TIMER_ID})
         await self.request({"v": 1, "op": "speak", "id": "UNKNOWN"})

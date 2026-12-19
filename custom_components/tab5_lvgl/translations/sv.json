@@ -405,6 +405,24 @@
     "assist_not_connected": {
       "message": "Skärmens mikrofon kan inte nås: den krypterade anslutningen är inte redo."
     },
+    "announcement_not_sent": {
+      "message": "Meddelandet når inte skärmen: skärmen är offline eller den krypterade anslutningen är inte klar ännu."
+    },
+    "announcement_not_played": {
+      "message": "Skärmen kunde inte spela upp meddelandet ({error})."
+    },
+    "announcement_unavailable": {
+      "message": "Skärmen kan inte spela upp meddelandet: skärmen är offline."
+    },
+    "announcement_no_speaker": {
+      "message": "Ingen högtalare spelar upp meddelandet: slå på skärmens högtalare eller en högtalare för Assist-svar på Audio-sidan på skärmen."
+    },
+    "announcement_timeout": {
+      "message": "Skärmen rapporterade inte i tid att den spelade upp meddelandet."
+    },
+    "assist_announcing": {
+      "message": "Skärmen spelar upp ett meddelande. Försök igen när det är klart."
+    },
     "view_unavailable": {
       "message": "Skärmen är offline eller dess vykatalog är inte klar."
     },

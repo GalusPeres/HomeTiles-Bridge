@@ -405,6 +405,24 @@
     "assist_not_connected": {
       "message": "De microfoon van het display is niet bereikbaar: de versleutelde verbinding is niet gereed."
     },
+    "announcement_not_sent": {
+      "message": "De mededeling bereikt het scherm niet: het scherm is offline of de versleutelde verbinding is nog niet klaar."
+    },
+    "announcement_not_played": {
+      "message": "Het scherm kon de mededeling niet afspelen ({error})."
+    },
+    "announcement_unavailable": {
+      "message": "Het scherm kan de mededeling niet afspelen: het scherm is offline."
+    },
+    "announcement_no_speaker": {
+      "message": "Geen luidspreker speelt de mededeling af: zet op de Audio-pagina van het scherm de luidspreker van het scherm of een luidspreker voor Assist-antwoorden aan."
+    },
+    "announcement_timeout": {
+      "message": "Het scherm heeft het afspelen van de mededeling niet op tijd gemeld."
+    },
+    "assist_announcing": {
+      "message": "Het scherm speelt een mededeling af. Probeer het opnieuw als die klaar is."
+    },
     "view_unavailable": {
       "message": "Het scherm is offline of de weergavelijst is nog niet klaar."
     },
