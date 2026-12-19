@@ -13,10 +13,12 @@
         "title": "Panel por dirección IP",
         "description": "Pulsa primero Pair en el panel (Settings > System > Security) y luego introduce aquí su dirección IP. El panel la muestra en Settings > WiFi. Consejo: asigna al panel una dirección IP fija en tu router.",
         "data": {
-          "host": "Dirección IP del panel"
+          "host": "Dirección IP del panel",
+          "advertise_host": "Dirección de Home Assistant para el panel (opcional)"
         },
         "data_description": {
-          "host": "Por ejemplo 192.168.1.50"
+          "host": "Por ejemplo 192.168.1.50",
+          "advertise_host": "Solo si el panel no alcanza la dirección que Home Assistant detecta por sí mismo, por ejemplo con Home Assistant en un contenedor sin red del host. Introduce la dirección IPv4 en la que el panel alcanza Home Assistant."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "El firmware del panel todavía no puede conectarse directamente. Actualiza primero el panel.",
       "invalid_host": "Introduce la dirección IP del panel, por ejemplo 192.168.1.50.",
       "link_press_pair": "No se ha pulsado Pair en el panel (o ya han pasado sus dos minutos). Pulsa primero Pair en el panel (Settings > System > Security) y vuelve a enviar.",
-      "link_window_closed": "El panel ya no acepta la conexión. Pulsa de nuevo Pair en el panel y añádelo en menos de dos minutos."
+      "link_window_closed": "El panel ya no acepta la conexión. Pulsa de nuevo Pair en el panel y añádelo en menos de dos minutos.",
+      "invalid_advertise_host": "Introduce una dirección IPv4, por ejemplo 192.168.1.10, o deja el campo vacío."
     },
     "abort": {
       "missing_device_id": "El dispositivo descubierto no ha enviado un identificador válido.",
@@ -134,7 +137,11 @@
           "ha_prefix": "Prefijo de entidades de HA",
           "device_name": "Nombre del dispositivo (opcional)",
           "manufacturer": "Fabricante (opcional)",
-          "model": "Modelo (opcional)"
+          "model": "Modelo (opcional)",
+          "advertise_host": "Dirección de Home Assistant para el panel (opcional)"
+        },
+        "data_description": {
+          "advertise_host": "Solo si el panel no alcanza la dirección que Home Assistant detecta por sí mismo. Las transmisiones de cámara y audio la usan de inmediato; el panel conserva la dirección de conexión que recibió al añadirlo, así que añádelo de nuevo para cambiarla."
         }
       },
       "entities": {
@@ -194,7 +201,8 @@
       "invalid_scene_map": "Los alias deben seguir el patrón alias=entity_id (uno por línea).",
       "invalid_editable_entities": "Elige entidades compatibles de número, selección o fecha/hora.",
       "pairing_nothing_selected": "No ha cambiado nada. Marca la casilla para desactivar el cifrado.",
-      "invalid_access_codes": "Hasta 10 códigos separados por comas, cada uno de 32 caracteres como máximo."
+      "invalid_access_codes": "Hasta 10 códigos separados por comas, cada uno de 32 caracteres como máximo.",
+      "invalid_advertise_host": "Introduce una dirección IPv4, por ejemplo 192.168.1.10, o deja el campo vacío."
     },
     "abort": {
       "pairing_removed": "Cifrado desactivado. La pantalla también lo desactiva cuando se conecta.",
