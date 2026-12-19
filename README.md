@@ -14,6 +14,7 @@ This integration is the Home Assistant companion for the **HomeTiles** firmware.
 - Energy dashboard data (consumption, solar, grid, battery, gas, water)
 - Light, switch, cover, climate, media player, fan and scene/script/button control from the display
 - Speaker, Assist and wake words for ESP32-P4 displays with audio hardware (early version), and voice timers with their own sound and volume
+- Announcements from Home Assistant on those displays (`assist_satellite.announce`, `start_conversation`, `ask_question`), played where the display's Audio page plays Assist answers; a finished voice timer is spoken the same way
 - Messages on the display: Home Assistant's notifications, a notify entity for automations, and the display's own rules
 - The display's screensaver and standby from Home Assistant: a Screensaver switch, its start and Back to Home times, and a View select to open folders, popups and the screensaver
 - Lock and alarm panel control from encrypted displays, with codes checked by Home Assistant or, for devices that ignore wrong codes, by the Bridge

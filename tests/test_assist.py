@@ -284,8 +284,10 @@ class AssistContractTest(unittest.TestCase):
             self.assertEqual(set(selects["vad_sensitivity"]["state"]),
                              {"default", "aggressive", "relaxed"}, name)
             self.assertIn("name", data["entity"]["switch"]["microphone"], name)
-            for key in ("assist_unavailable", "assist_not_connected", "microphone_needs_pairing"):
+            for key in ("assist_unavailable", "assist_not_connected", "microphone_needs_pairing",
+                        "announcement_not_sent", "announcement_not_played"):
                 self.assertIn("message", data["exceptions"][key], name)
+            self.assertIn("{error}", data["exceptions"]["announcement_not_played"]["message"], name)
 
 
 class AssistSelectsTest(unittest.IsolatedAsyncioTestCase):
@@ -572,6 +574,21 @@ class WakeWord:
     trained_languages: list
 
 
+@dataclass(frozen=True)
+class Announcement:
+    message: str
+    media_id: str
+    original_media_id: str = ""
+    tts_token: str | None = None
+    media_id_source: str = "tts"
+    preannounce_media_id: str | None = None
+
+
+class SatelliteFeature(enum.IntFlag):
+    ANNOUNCE = 1
+    START_CONVERSATION = 2
+
+
 @dataclass
 class Configuration:
     available_wake_words: list
@@ -608,6 +625,14 @@ class FakeSatelliteEntity:
     def tts_response_finished(self):
         self.tts_finished += 1
 
+    async def async_internal_announce(self, message=None, media_id=None, preannounce=True,
+                                      preannounce_media_id=None):
+        """Home Assistant's part: the message becomes a TTS URL."""
+        await self.async_announce(Announcement(
+            message=message or "",
+            media_id=media_id or f"http://192.168.1.2:8123/api/tts_proxy/{len(message or '')}.mp3",
+            preannounce_media_id=preannounce_media_id))
+
     async def async_accept_pipeline_from_satellite(self, audio_stream, start_stage=Stage.STT,
                                                    end_stage=Stage.TTS, wake_word_phrase=None):
         self.stages = (start_stage, end_stage)
@@ -620,10 +645,12 @@ class FakeButtonEntity:
 
 
 class FakeHomeAssistantError(Exception):
-    def __init__(self, *args, translation_domain=None, translation_key=None, **kwargs):
+    def __init__(self, *args, translation_domain=None, translation_key=None,
+                 translation_placeholders=None, **kwargs):
         super().__init__(*args)
         self.translation_domain = translation_domain
         self.translation_key = translation_key
+        self.translation_placeholders = translation_placeholders
 
 
 def fake_process_url(hass, media_id):
@@ -647,6 +674,8 @@ def load_platforms(fake_mqtt):
     satellite.AssistSatelliteEntity = FakeSatelliteEntity
     satellite.AssistSatelliteConfiguration = Configuration
     satellite.AssistSatelliteWakeWord = WakeWord
+    satellite.AssistSatelliteAnnouncement = Announcement
+    satellite.AssistSatelliteEntityFeature = SatelliteFeature
     button = types.ModuleType("homeassistant.components.button")
     button.ButtonEntity = FakeButtonEntity
     media_player = types.ModuleType("homeassistant.components.media_player")
@@ -698,6 +727,7 @@ class FakeHass:
         self.internal = "http://192.168.1.2:8123"
         self.data = {"tab5_lvgl": {"entries": {"e1": bridge} if bridge else {}}}
         self.tasks = []
+        self.background_eager = []
 
     def async_create_task(self, coro, name=None, eager_start=True):
         task = asyncio.ensure_future(coro)
@@ -705,6 +735,7 @@ class FakeHass:
         return task
 
     def async_create_background_task(self, coro, name, eager_start=True):
+        self.background_eager.append(eager_start)
         return self.async_create_task(coro, name)
 
 
@@ -808,7 +839,8 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(satellite._attr_translation_key, "assist")
         self.assertTrue(satellite._attr_has_entity_name)
         self.assertEqual(satellite.tts_options, {"preferred_format": "mp3"})
-        self.assertFalse(hasattr(satellite, "_attr_supported_features"))
+        self.assertEqual(satellite._attr_supported_features,
+                         SatelliteFeature.ANNOUNCE | SatelliteFeature.START_CONVERSATION)
         [button] = await self.created(self.button_module, entry({"audio_input": True}))
         self.assertEqual(button._attr_unique_id, "mac_assist")
         self.assertEqual(button._attr_translation_key, "assist")
@@ -1185,6 +1217,528 @@ class AssistSatellitePlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(satellite.available)
         await self.deliver(f"{BASE}/stat/assist", json.dumps({"v": 1, "state": "idle"}))
         self.assertTrue(satellite.available)
+
+    # Announcements -----------------------------------------------------------
+
+    CHIME = "http://192.168.1.2:8123/api/assist_satellite/static/preannounce.mp3?authSig=x"
+    MESSAGE = "http://192.168.1.2:8123/api/tts_proxy/ann.mp3?authSig=x"
+
+    async def speaker_status(self, request_id, state="idle", error=None, stream=False):
+        payload = {"v": 1, "state": state, "volume": 0.5, "id": request_id}
+        if error is not None:
+            payload["error"] = error
+        if stream:
+            # Every status of a panel that takes Bridge streams says so.
+            payload["stream"] = "tcp-ack-v1"
+        await self.deliver(f"{BASE}/stat/audio", json.dumps(payload))
+
+    async def next_play(self, count):
+        """Waits until the count-th play command went out and returns it."""
+        for _ in range(50):
+            plays = [c for c in self.audio_commands() if c["op"] == "play"]
+            if len(plays) >= count:
+                return plays[count - 1]
+            await asyncio.sleep(0)
+        self.fail(f"play command {count} was not sent")
+
+    async def test_announce_plays_chime_then_message_and_waits(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="Dinner", media_id=self.MESSAGE,
+                         preannounce_media_id=self.CHIME)))
+        chime = await self.next_play(1)
+        self.assertEqual(chime["url"], self.CHIME)
+        # The message waits for the chime; an older clip's idle changes nothing.
+        await self.speaker_status("a" * 16)
+        await self.speaker_status(chime["id"], "playing")
+        await settle()
+        self.assertEqual(len(self.audio_commands()), 1)
+        await self.speaker_status(chime["id"])
+        message = await self.next_play(2)
+        self.assertEqual(message["url"], self.MESSAGE)
+        self.assertNotEqual(message["id"], chime["id"])
+        self.assertFalse(task.done())
+        await self.speaker_status(message["id"], "playing")
+        await self.speaker_status(message["id"])
+        await asyncio.wait_for(task, 1)
+        self.assertEqual(satellite._play_waiters, {})
+        # Announcements never touch the microphone or the Assist answer state.
+        self.assertEqual(self.assist_commands(), [])
+        self.assertEqual(satellite.tts_finished, 0)
+
+    async def test_announce_without_chime_plays_only_the_message(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        self.assertEqual(play["url"], self.MESSAGE)
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+        self.assertEqual(len(self.audio_commands()), 1)
+
+    async def test_announce_reports_a_playback_error(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE, preannounce_media_id=self.CHIME)))
+        chime = await self.next_play(1)
+        await self.speaker_status(chime["id"], error="download_failed")
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(raised.exception.translation_key, "announcement_not_played")
+        self.assertEqual(raised.exception.translation_placeholders, {"error": "download_failed"})
+        # The message is not played after a failed chime.
+        self.assertEqual(len(self.audio_commands()), 1)
+        self.assertEqual(satellite._play_waiters, {})
+
+    async def test_announce_refused_while_another_clip_plays(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        # The panel answers a refused play with its id and error, still "playing".
+        await self.speaker_status(play["id"], "playing", error="invalid_url")
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(raised.exception.translation_placeholders, {"error": "invalid_url"})
+
+    async def test_announce_ends_when_a_newer_clip_takes_over(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        # Statuses of older clips before it started do not end it.
+        await self.speaker_status("a" * 16, "playing")
+        await settle()
+        self.assertFalse(task.done())
+        await self.speaker_status(play["id"], "playing")
+        # A newer play replaces the id without an idle for this one.
+        await self.speaker_status("b" * 16, "playing")
+        await asyncio.wait_for(task, 1)
+
+    async def test_announce_ends_when_the_panel_goes_offline(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        await self.next_play(1)
+        await self.deliver(f"{BASE}/stat/connected", "0")
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(raised.exception.translation_placeholders, {"error": "offline"})
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await satellite.async_announce(Announcement(message="x", media_id=self.MESSAGE))
+        self.assertEqual(raised.exception.translation_key, "announcement_unavailable")
+
+    async def test_announce_fails_when_the_panel_never_takes_it(self):
+        # A lost play (QoS 0, a busy panel) fails soon instead of returning
+        # as if it played.
+        satellite = await self.start()
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_START_TIMEOUT_S", 0.01):
+            with self.assertRaises(FakeHomeAssistantError) as raised:
+                await asyncio.wait_for(satellite.async_announce(
+                    Announcement(message="x", media_id=self.MESSAGE,
+                                 preannounce_media_id=self.CHIME)), 1)
+        self.assertEqual(raised.exception.translation_key, "announcement_timeout")
+        # The message never follows a chime the panel did not take.
+        self.assertEqual(len(self.audio_commands()), 1)
+        self.assertEqual(satellite._play_waiters, {})
+        self.assertEqual(satellite._announcing, 0)
+
+    async def test_announce_replaced_before_it_started_fails(self):
+        satellite = await self.start()
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_START_TIMEOUT_S", 0.05):
+            task = asyncio.ensure_future(satellite.async_announce(
+                Announcement(message="x", media_id=self.MESSAGE)))
+            await self.next_play(1)
+            # A newer clip took the panel's play slot; ours never shows up.
+            await self.speaker_status("b" * 16, "playing")
+            with self.assertRaises(FakeHomeAssistantError) as raised:
+                await asyncio.wait_for(task, 1)
+        self.assertEqual(raised.exception.translation_key, "announcement_timeout")
+
+    async def test_announce_fails_when_a_started_file_never_ends(self):
+        satellite = await self.start()
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_FINISH_TIMEOUT_S", 0.05):
+            task = asyncio.ensure_future(satellite.async_announce(
+                Announcement(message="x", media_id=self.MESSAGE)))
+            play = await self.next_play(1)
+            await self.speaker_status(play["id"], "playing")
+            with self.assertRaises(FakeHomeAssistantError) as raised:
+                await asyncio.wait_for(task, 1)
+        self.assertEqual(raised.exception.translation_key, "announcement_timeout")
+
+    async def test_start_conversation_never_listens_after_a_timeout(self):
+        satellite = await self.start()
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_START_TIMEOUT_S", 0.01):
+            with self.assertRaises(FakeHomeAssistantError):
+                await asyncio.wait_for(satellite.async_start_conversation(
+                    Announcement(message="x", media_id=self.MESSAGE)), 1)
+        await settle()
+        self.assertEqual(self.assist_commands(), [])
+
+    async def test_announce_fails_when_the_speaker_is_withdrawn(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        await self.next_play(1)
+        await self.deliver(f"{BASE}/stat/audio", "")
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(raised.exception.translation_placeholders, {"error": "offline"})
+
+    async def test_streaming_panel_gets_the_announcement_from_the_bridge(self):
+        class StreamingBridge(SealingBridge):
+            def __init__(self):
+                super().__init__()
+                self.streams = []
+
+            async def async_create_audio_stream(self, url, rate, start_ms=0):
+                self.streams.append((url, rate))
+                return f"tcp://192.168.1.2:8124/token{len(self.streams)}"
+
+        bridge = StreamingBridge()
+        satellite = await self.start(bridge=bridge)
+        await self.deliver(f"{BASE}/stat/audio", json.dumps(
+            {"v": 1, "state": "idle", "volume": 0.5, "stream": "tcp-ack-v1"}))
+        flac = "http://192.168.1.2:8123/local/doorbell.flac"
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="", media_id=flac, preannounce_media_id=self.CHIME)))
+        for count in (1, 2):
+            for _ in range(50):
+                if len(bridge.audio) >= count:
+                    break
+                await asyncio.sleep(0)
+            play = bridge.audio[count - 1]
+            self.assertEqual(play["url"], f"tcp://192.168.1.2:8124/token{count}")
+            await self.speaker_status(play["id"], stream=True)
+        await asyncio.wait_for(task, 1)
+        # Decoded by the Bridge at the speech rate, so any format plays.
+        self.assertEqual(bridge.streams, [(self.CHIME, 22050), (flac, 22050)])
+
+    def sound_targets(self, **values):
+        timer_globals = self.satellite_module.PanelTimersMixin._sound_targets.__globals__
+        return timer_globals["SoundTargets"](**values)
+
+    def assist_speaker(self, entity="media_player.kitchen", volume=40):
+        speaker_class = type(self.sound_targets()).with_role.__globals__["Speaker"]
+        return speaker_class(entity, volume, notify=False, assist=True, lower=False)
+
+    class RoutingBridge(SealingBridge):
+        def __init__(self, targets):
+            super().__init__()
+            self.sound_targets = targets
+            self.player_plays = []
+            self.ducks = []
+
+        async def async_play_on_speaker(self, entity_id, url, level):
+            self.player_plays.append((entity_id, url, level))
+            return True
+
+        async def async_duck_speakers(self, reason="assist"):
+            self.ducks.append(("duck", reason))
+
+        async def async_restore_speakers(self, reason="assist"):
+            self.ducks.append(("restore", reason))
+
+    async def test_announce_plays_on_assist_speakers_and_lowers_the_music(self):
+        bridge = self.RoutingBridge(self.sound_targets(speakers=(self.assist_speaker(),)))
+        satellite = await self.start(bridge=bridge)
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        for _ in range(50):
+            if bridge.audio:
+                break
+            await asyncio.sleep(0)
+        await settle()
+        self.assertEqual(bridge.player_plays, [("media_player.kitchen", self.MESSAGE, 40)])
+        await self.speaker_status(bridge.audio[0]["id"])
+        await asyncio.wait_for(task, 1)
+        self.assertEqual(bridge.ducks, [("duck", "announce"), ("restore", "announce")])
+
+    async def test_announce_only_on_media_players_when_the_panel_does_not_answer(self):
+        bridge = self.RoutingBridge(self.sound_targets(
+            speakers=(self.assist_speaker(),), panel_assist=False))
+        satellite = await self.start(bridge=bridge)
+        with mock.patch.object(self.satellite_module, "DEFAULT_ANSWER_SECONDS", 0.01), \
+                mock.patch.object(self.satellite_module, "ANSWER_START_S", 0.0):
+            await asyncio.wait_for(satellite.async_announce(
+                Announcement(message="x", media_id=self.MESSAGE, media_id_source="url",
+                             preannounce_media_id=self.CHIME)), 1)
+        await settle()
+        self.assertEqual(bridge.audio, [])
+        self.assertEqual([url for _, url, _ in bridge.player_plays], [self.CHIME, self.MESSAGE])
+        self.assertEqual(bridge.ducks, [("duck", "announce"), ("restore", "announce")])
+
+    async def test_announce_fails_when_no_media_player_takes_it(self):
+        class RefusingBridge(self.RoutingBridge):
+            async def async_play_on_speaker(self, entity_id, url, level):
+                self.player_plays.append((entity_id, url, level))
+                return False  # unavailable
+
+        bridge = RefusingBridge(self.sound_targets(
+            speakers=(self.assist_speaker(),), panel_assist=False))
+        satellite = await self.start(bridge=bridge)
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await asyncio.wait_for(satellite.async_start_conversation(
+                Announcement(message="x", media_id=self.MESSAGE)), 1)
+        self.assertEqual(raised.exception.translation_key, "announcement_no_speaker")
+        # Nobody heard the question: the microphone stays off.
+        self.assertEqual(self.assist_commands(), [])
+        self.assertEqual(satellite._announcing, 0)
+
+    async def test_media_player_announcement_lasts_as_long_as_its_audio(self):
+        import io
+        import wave
+
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(8000)
+            wav.writeframes(b"\0\0" * 4800)  # 0.6 s
+        audio = buffer.getvalue()
+        tts = types.ModuleType("homeassistant.components.tts")
+
+        async def get_audio(hass, media_id):
+            self.assertEqual(media_id, "media-source://tts/x")
+            return "wav", audio
+
+        tts.async_get_media_source_audio = get_audio
+        components = types.ModuleType("homeassistant.components")
+        components.tts = tts
+        bridge = self.RoutingBridge(self.sound_targets(
+            speakers=(self.assist_speaker(),), panel_assist=False))
+        satellite = await self.start(bridge=bridge)
+
+        async def in_executor(func, *args):
+            return func(*args)
+
+        satellite.hass.async_add_executor_job = in_executor
+        loop = asyncio.get_running_loop()
+        with mock.patch.dict(sys.modules, {"homeassistant": types.ModuleType("homeassistant"),
+                                           "homeassistant.components": components,
+                                           "homeassistant.components.tts": tts}), \
+                mock.patch.object(self.satellite_module, "ANSWER_START_S", 0.0):
+            started = loop.time()
+            await asyncio.wait_for(satellite.async_announce(Announcement(
+                message="x", media_id=self.MESSAGE,
+                original_media_id="media-source://tts/x")), 2)
+            elapsed = loop.time() - started
+        self.assertGreaterEqual(elapsed, 0.55)
+        self.assertLess(elapsed, 1.5)
+
+    async def test_media_player_announcement_closes_a_pending_answer(self):
+        bridge = self.RoutingBridge(self.sound_targets(
+            speakers=(self.assist_speaker(),), panel_assist=False))
+        satellite = await self.start(bridge=bridge)
+        satellite._tts_request_id = "c" * 16
+        with mock.patch.object(self.satellite_module, "DEFAULT_ANSWER_SECONDS", 0.01), \
+                mock.patch.object(self.satellite_module, "ANSWER_START_S", 0.0):
+            await asyncio.wait_for(satellite.async_announce(
+                Announcement(message="x", media_id=self.MESSAGE, media_id_source="url")), 1)
+        self.assertIsNone(satellite._tts_request_id)
+        self.assertEqual(satellite.tts_finished, 0)
+
+    def stops(self):
+        return [c for c in self.audio_commands() if c["op"] == "stop"]
+
+    async def test_a_play_that_starts_after_its_timeout_is_stopped(self):
+        satellite = await self.start()
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_START_TIMEOUT_S", 0.01):
+            with self.assertRaises(FakeHomeAssistantError):
+                await asyncio.wait_for(satellite.async_announce(
+                    Announcement(message="x", media_id=self.MESSAGE)), 1)
+        play = (await self.next_play(1))
+        # Another clip is never stopped for it.
+        await self.speaker_status("b" * 16, "playing")
+        await settle()
+        self.assertEqual(self.stops(), [])
+        await self.speaker_status(play["id"], "playing")
+        await settle()
+        self.assertEqual(len(self.stops()), 1)
+
+    async def test_a_started_play_that_never_ends_is_stopped(self):
+        satellite = await self.start()
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_FINISH_TIMEOUT_S", 0.05):
+            task = asyncio.ensure_future(satellite.async_announce(
+                Announcement(message="x", media_id=self.MESSAGE)))
+            play = await self.next_play(1)
+            await self.speaker_status(play["id"], "playing")
+            with self.assertRaises(FakeHomeAssistantError):
+                await asyncio.wait_for(task, 1)
+        await settle()
+        self.assertEqual(len(self.stops()), 1)
+
+    async def test_cancelled_announcement_stops_its_play_and_reopens_wake_words(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        await self.speaker_status(play["id"], "playing")
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        await settle()
+        self.assertEqual(len(self.stops()), 1)
+        self.assertEqual(satellite._announcing, 0)
+        self.assertEqual(satellite._play_waiters, {})
+
+    async def test_stream_announcement_waits_longer_for_its_start(self):
+        class StreamingBridge(SealingBridge):
+            async def async_create_audio_stream(self, url, rate, start_ms=0):
+                return "tcp://192.168.1.2:8124/token"
+
+        bridge = StreamingBridge()
+        satellite = await self.start(bridge=bridge)
+        await self.deliver(f"{BASE}/stat/audio", json.dumps(
+            {"v": 1, "state": "idle", "volume": 0.5, "stream": "tcp-ack-v1"}))
+        with mock.patch.object(self.satellite_module, "ANNOUNCE_START_TIMEOUT_S", 0.01), \
+                mock.patch.object(self.satellite_module, "ANNOUNCE_STREAM_START_TIMEOUT_S", 1.0):
+            task = asyncio.ensure_future(satellite.async_announce(
+                Announcement(message="x", media_id=self.MESSAGE)))
+            for _ in range(50):
+                if bridge.audio:
+                    break
+                await asyncio.sleep(0)
+            # The Bridge stream names the clip only once its format arrived.
+            await asyncio.sleep(0.05)
+            await self.speaker_status(bridge.audio[0]["id"], "playing", stream=True)
+            await self.speaker_status(bridge.audio[0]["id"], stream=True)
+            await asyncio.wait_for(task, 1)
+
+    async def test_conversation_run_cancelled_before_it_started_stops_the_microphone(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_start_conversation(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+        # Removed before the run's first step: its own finally never runs.
+        await satellite.async_will_remove_from_hass()
+        start, stop = self.assist_commands()
+        self.assertEqual((start["op"], stop["op"]), ("start", "stop"))
+        self.assertEqual(stop["id"], start["id"])
+
+    async def test_announce_without_any_speaker_fails(self):
+        bridge = self.RoutingBridge(self.sound_targets(panel_assist=False))
+        satellite = await self.start(bridge=bridge)
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await satellite.async_announce(Announcement(message="x", media_id=self.MESSAGE))
+        self.assertEqual(raised.exception.translation_key, "announcement_no_speaker")
+        self.assertEqual(bridge.audio, [])
+
+    async def test_wake_word_and_tap_wait_for_an_announcement(self):
+        satellite = await self.start()
+        await self.deliver(f"{BASE}/stat/assist", json.dumps(
+            {"v": 1, "state": "idle", "wake_words": ["okay_nabu"]}))
+        task = asyncio.ensure_future(satellite.async_start_conversation(
+            Announcement(message="Close the garage?", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        # The question itself must not wake a run that takes its answer.
+        await self.deliver(f"{BASE}/stat/assist_wake",
+                           json.dumps({"v": 1, "word": "okay_nabu", "seq": 1}))
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await satellite.async_start_tap_to_talk()
+        self.assertEqual(raised.exception.translation_key, "assist_announcing")
+        await settle()
+        self.assertEqual(self.assist_commands(), [])
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+        [start] = self.assist_commands()
+        self.assertEqual(start["op"], "start")
+        # The run starts after Home Assistant set the satellite idle.
+        self.assertEqual(satellite.hass.background_eager, [False])
+
+    async def test_announcement_replacing_an_answer_closes_it(self):
+        satellite = await self.start()
+        satellite._tts_request_id = "c" * 16
+        satellite._run_viewed = True
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        self.assertIsNone(satellite._tts_request_id)
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+        await settle()
+        self.assertEqual(self.view_commands()[-1]["state"], "end")
+        # Home Assistant shows the announcement; the answer's end is not reported.
+        self.assertEqual(satellite.tts_finished, 0)
+
+    async def test_finished_timer_is_spoken_on_the_panel(self):
+        satellite = await self.start()
+        satellite._timers.finished = lambda timer_id: ("Pasta", "en")
+        task = asyncio.ensure_future(satellite._async_speak_timer_done("t1"))
+        play = await self.next_play(1)
+        self.assertTrue(play["url"].startswith("http://192.168.1.2:8123/api/tts_proxy/"))
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+
+    async def test_announce_refuses_urls_the_panel_cannot_fetch(self):
+        satellite = await self.start()
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await satellite.async_announce(Announcement(message="x", media_id="/relative.mp3"))
+        self.assertEqual(raised.exception.translation_key, "announcement_not_played")
+        self.assertEqual(self.audio_commands(), [])
+
+    async def test_announce_paired_uses_the_sealed_channel(self):
+        bridge = SealingBridge()
+        satellite = await self.start(bridge=bridge)
+        satellite._paired = True
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        for _ in range(50):
+            if bridge.audio:
+                break
+            await asyncio.sleep(0)
+        [play] = bridge.audio
+        self.assertEqual(play["url"], self.MESSAGE)
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+        self.assertEqual(self.mqtt.published, [])
+
+    async def test_announce_paired_without_bridge_never_sends_plaintext(self):
+        satellite = await self.start()
+        satellite._paired = True
+        with self.assertRaises(FakeHomeAssistantError) as raised:
+            await satellite.async_announce(Announcement(message="x", media_id=self.MESSAGE))
+        self.assertEqual(raised.exception.translation_key, "announcement_not_sent")
+        self.assertEqual(self.mqtt.published, [])
+        self.assertEqual(satellite._play_waiters, {})
+
+    async def test_start_conversation_announces_then_listens(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_start_conversation(
+            Announcement(message="Close the garage?", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        await settle()
+        # Listening starts only after the question finished playing.
+        self.assertEqual(self.assist_commands(), [])
+        await self.speaker_status(play["id"])
+        await asyncio.wait_for(task, 1)
+        [start] = self.assist_commands()
+        self.assertEqual(start["op"], "start")
+        await self.send_frames(start["id"], 2)
+        await asyncio.wait_for(self.pipeline_done.wait(), 1)
+        self.assertEqual(satellite.stages, (Stage.STT, Stage.TTS))
+        self.assertIsNone(satellite.wake_word_phrase)
+
+    async def test_start_conversation_does_not_listen_after_a_failed_question(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_start_conversation(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        play = await self.next_play(1)
+        await self.speaker_status(play["id"], error="unsupported_format")
+        with self.assertRaises(FakeHomeAssistantError):
+            await asyncio.wait_for(task, 1)
+        self.assertEqual(self.assist_commands(), [])
+
+    async def test_removal_releases_waiting_announcements(self):
+        satellite = await self.start()
+        task = asyncio.ensure_future(satellite.async_announce(
+            Announcement(message="x", media_id=self.MESSAGE)))
+        await self.next_play(1)
+        await satellite.async_will_remove_from_hass()
+        with self.assertRaises(FakeHomeAssistantError):
+            await asyncio.wait_for(task, 1)
 
     async def test_removal_stops_the_microphone(self):
         blocked = asyncio.Event()

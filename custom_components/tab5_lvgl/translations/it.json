@@ -405,6 +405,24 @@
     "assist_not_connected": {
       "message": "Il microfono del display non è raggiungibile: la connessione cifrata non è pronta."
     },
+    "announcement_not_sent": {
+      "message": "L’annuncio non raggiunge il display: il display è offline o la connessione cifrata non è ancora pronta."
+    },
+    "announcement_not_played": {
+      "message": "Il display non è riuscito a riprodurre l’annuncio ({error})."
+    },
+    "announcement_unavailable": {
+      "message": "Il display non può riprodurre l’annuncio: il display è offline."
+    },
+    "announcement_no_speaker": {
+      "message": "Nessun altoparlante riproduce l’annuncio: attiva l’altoparlante del display o un altoparlante per le risposte di Assist nella pagina Audio del display."
+    },
+    "announcement_timeout": {
+      "message": "Il display non ha segnalato in tempo la riproduzione dell’annuncio."
+    },
+    "assist_announcing": {
+      "message": "Il display sta riproducendo un annuncio. Riprova quando è terminato."
+    },
     "view_unavailable": {
       "message": "Il display è offline o il suo catalogo delle viste non è pronto."
     },
