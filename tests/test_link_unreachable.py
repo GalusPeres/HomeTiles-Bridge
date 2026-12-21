@@ -50,8 +50,8 @@ def wait_flow():
   return scope["Flow"], warnings
 
 
-def pending(number=None, failure=None):
-  return types.SimpleNamespace(number=number, failure=failure)
+def pending(number=None, failure=None, reached=False):
+  return types.SimpleNamespace(number=number, failure=failure, reached=reached)
 
 
 class LinkUnreachableTest(unittest.TestCase):
@@ -70,6 +70,9 @@ class LinkUnreachableTest(unittest.TestCase):
     self.assertEqual(flow.closed, 1)
     self.assertEqual(self.warnings,
                      ["HomeTiles Bridge: A1B2C3D4E5F6 (192.168.1.50) did not connect to 172.20.0.3:8140 within 90 s"])
+
+  def test_a_panel_that_connected_without_pairing_is_no_network_problem(self):
+    self.assertEqual(self.wait(self.Flow(pending(reached=True), ("172.20.0.3", 8140))), ("next", "link_failed"))
 
   def test_a_cancelled_pairing_keeps_its_own_text(self):
     self.assertEqual(self.wait(self.Flow(pending(failure="cancelled"), ("172.20.0.3", 8140))), ("next", "link_failed"))

@@ -575,7 +575,12 @@ class WiringTests(unittest.TestCase):
     self.assertIn('context={"source": "system"}', self.source)
     self.assertIn("async def async_step_system", self.flow)
     self.assertIn("data={BRIDGE_ENTRY_KEY: True}", self.flow)
-    self.assertIn("return not is_bridge_entry(config_entry)", self.flow)
+
+  def test_its_options_are_the_ports_and_never_a_panels_menu(self):
+    start = self.flow.index("class Tab5OptionsFlowHandler(")
+    init = self.flow[start:self.flow.index("async def async_step_network(", start)]
+    self.assertLess(init.index("if is_bridge_entry(self.config_entry):\n      return await self.async_step_network()"),
+                    init.index("self.async_show_menu("))
 
   def test_nothing_else_takes_it_for_a_panel(self):
     for name, text in (("__init__.py", self.source), ("config_flow.py", self.flow)):

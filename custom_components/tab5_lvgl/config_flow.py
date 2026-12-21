@@ -700,8 +700,9 @@ class Tab5ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         description_placeholders={"name": self._discovered_name or self._discovered_device_id or ""},
       )
     self._link_task = None
-    if pending.number is None and not pending.failure and self._link_sent:
-      # The panel took the address but never started pairing over it.
+    if pending.number is None and not pending.failure and not pending.reached and self._link_sent:
+      # The panel took the address but never connected to it. One that did
+      # connect and only started no pairing has no network problem.
       return self.async_show_progress_done(next_step_id="link_unreachable")
     if pending.number is None or pending.failure:
       return self.async_show_progress_done(next_step_id="link_failed")

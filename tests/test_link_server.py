@@ -340,7 +340,9 @@ class SetupPairingTest(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.runtime.pending[DEVICE_ID], second)
         first.close()  # Closing the replaced dialog keeps the new one.
         self.assertIs(self.runtime.pending[DEVICE_ID], second)
+        self.assertFalse(second.reached)
         self.assertEqual(self.runtime.accept_pairing(DEVICE_ID, BASE), PREFIX)
+        self.assertTrue(second.reached, "the panel got through to the Bridge")
         self.assertIsNone(self.runtime.accept_pairing(DEVICE_ID, "hometiles/other"))
         second.close()
         self.assertIsNone(self.runtime.accept_pairing(DEVICE_ID, BASE))

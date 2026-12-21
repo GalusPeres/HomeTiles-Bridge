@@ -684,10 +684,8 @@ def _config_signature(config_data: Dict[str, Any]) -> str:
 
 def _bridge_entry_options(hass: HomeAssistant) -> Dict[str, Any]:
   """The options of the Bridge's own entry (listen_ports.py); empty before the first panel."""
-  for entry in hass.config_entries.async_entries(DOMAIN):
-    if is_bridge_entry(entry):
-      return dict(entry.options or {})
-  return {}
+  own = next((entry for entry in hass.config_entries.async_entries(DOMAIN) if is_bridge_entry(entry)), None)
+  return dict(own.options or {}) if own is not None else {}
 
 
 async def async_ensure_link_runtime(hass: HomeAssistant) -> LinkRuntime:

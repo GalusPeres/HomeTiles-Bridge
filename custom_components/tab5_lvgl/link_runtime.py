@@ -61,6 +61,8 @@ class PendingLink:
     self.number: Optional[str] = None
     self.key: Optional[bytes] = None
     self.failure: Optional[str] = None
+    # The panel connected to the Bridge, whether or not it then started pairing.
+    self.reached = False
     self.prompted = asyncio.Event()
     self.finished = asyncio.Event()
     self._tick_handle: Optional[asyncio.TimerHandle] = None
@@ -202,6 +204,7 @@ class LinkRuntime:
   def accept_pairing(self, device_id: str, base: str) -> Optional[str]:
     pending = self.pending.get(device_id)
     if pending is not None:
+      pending.reached = True
       return pending.ha_prefix if pending.base == base else None
     for entry in self._entries_for(device_id):
       values = _entry_values(entry)
