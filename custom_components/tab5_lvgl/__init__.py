@@ -77,6 +77,7 @@ try:
 except Exception:  # pragma: no cover - older HA fallback
   get_url = None
 from homeassistant.util import dt as dt_util, slugify
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 # Every MQTT call also reaches panels on the direct link (link_mqtt.py).
 from . import link_mqtt as mqtt
@@ -2041,6 +2042,23 @@ class Tab5Bridge:
       if entity.unique_id and entity.entity_id:
         by_unique_id[entity.unique_id] = entity.entity_id
     return [by_unique_id[item] for item in expected if item in by_unique_id]
+
+  def _own_io_sensor(self, asked: str) -> Optional[Tuple[Optional[str], str]]:
+    """The entity of a sensor on this panel's own pins and the unit the panel
+    reads it in, or None for any other entity.
+
+    The panel asks by the ID it announced. Home Assistant can know the sensor
+    by another one: renamed there, or with _2 for the second panel of a model,
+    whose announced ID is the first panel's sensor.
+    """
+    for descriptor in entry_local_io(self.entry):
+      if descriptor["type"] not in (LOCAL_IO_TEMPERATURE, LOCAL_IO_HUMIDITY):
+        continue
+      if asked != local_io_announced_entity_id(descriptor) and asked not in descriptor.get("legacy_entity_ids", ()):
+        continue
+      unique_id = local_io_unique_id(entry_device_id(self.entry), descriptor)
+      return er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, unique_id), descriptor["unit"]
+    return None
 
   def _collect_all_entries_entities(self, entries: Optional[Iterable[ConfigEntry]] = None) -> Dict[str, Any]:
     """Merge entity lists from all config entries in this integration (or
@@ -4895,11 +4913,16 @@ class Tab5Bridge:
     if not entity_id:
       _LOGGER.warning("Tab5 history request ignored (missing entity_id)")
       return
-    # Only configured entities may be read. Binary sensors stay allowed for
-    # legacy Sensor tiles of firmware before v0.6.9. The numeric protocol has
-    # no error field, so an unconfigured entity gets no reply at all.
-    if entity_id not in self.sensors and entity_id not in self.binary_sensors:
-      _LOGGER.debug("Tab5 history request ignored (entity not configured): %s", entity_id)
+    asked = entity_id
+    own = self._own_io_sensor(asked)
+    entity_id, own_unit = own or (asked, None)
+    # Only configured entities may be read, and the panel's own sensors (the
+    # lists learn a new name in Home Assistant only when they are built again).
+    # Binary sensors stay allowed for legacy Sensor tiles of firmware before
+    # v0.6.9. The numeric protocol has no error field, so an unconfigured
+    # entity gets no reply at all.
+    if not entity_id or (own is None and entity_id not in self.sensors and entity_id not in self.binary_sensors):
+      _LOGGER.debug("Tab5 history request ignored (entity not configured): %s", asked)
       return
 
     # Up to 30 days (720 h) in steps of up to a day: the panel graphs 1H by
@@ -4966,7 +4989,7 @@ class Tab5Bridge:
     numeric_points = sum(1 for v in values if v is not None)
     _LOGGER.debug("Tab5 history response for %s: %d/%d points", entity_id, numeric_points, len(values))
     response: Dict[str, Any] = {
-      "entity_id": entity_id,
+      "entity_id": asked,
       "hours": hours,
       "period_minutes": period_minutes,
       "stat": stat,
@@ -4981,6 +5004,17 @@ class Tab5Bridge:
       if isinstance(name, str) and name.strip():
         response["name"] = name.strip()
       response["current"] = state.state
+
+    if own_unit != state_unit and {own_unit, state_unit} <= TemperatureConverter.VALID_UNITS:
+      # The panel shows its own sensor in Celsius; Home Assistant keeps it in
+      # the unit of its settings.
+      def in_own_unit(value: Optional[float]) -> Optional[float]:
+        return None if value is None else round(TemperatureConverter.convert(value, state_unit, own_unit), 3)
+
+      response["values"] = [in_own_unit(value) for value in values]
+      response["unit"] = own_unit
+      if current_numeric is not None:
+        response["current"] = str(in_own_unit(current_numeric))
 
     await mqtt.async_publish(
       self.hass,

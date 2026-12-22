@@ -79,10 +79,11 @@ class StateHistoryWiringTest(unittest.TestCase):
     self.assertIn("history_kind == STATE_HISTORY_KIND", source)
     self.assertIn("history_kind == BINARY_HISTORY_KIND", source)
     self.assertNotIn("sensor_state_kind", calls)
-    # The legacy numeric path answers only configured entities, and the
-    # membership check runs before any Home Assistant or Recorder read.
+    # The legacy numeric path answers only configured entities and the panel's
+    # own sensors, and the check runs before any Home Assistant or Recorder
+    # read.
     guard = source.index(
-      "if entity_id not in self.sensors and entity_id not in self.binary_sensors:"
+      "if not entity_id or (own is None and entity_id not in self.sensors and entity_id not in self.binary_sensors):"
     )
     self.assertLess(guard, source.index("self.hass.states.get(entity_id)"))
     self.assertLess(guard, source.index("get_instance("))
