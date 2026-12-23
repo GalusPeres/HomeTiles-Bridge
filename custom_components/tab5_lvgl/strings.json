@@ -223,6 +223,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Event",
+            "state": {
+              "press": "Pressed",
+              "double_press": "Double pressed",
+              "long_press": "Long pressed",
+              "turn_left": "Turned left",
+              "turn_right": "Turned right"
+            }
+          },
+          "steps": {
+            "name": "Steps"
+          }
+        }
+      }
+    },
     "camera": {
       "local_camera": {
         "name": "Camera Image"
@@ -370,6 +389,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Off",
+              "rainbow": "Rainbow",
+              "color_cycle": "Color cycle",
+              "breathe": "Breathe",
+              "chase": "Chase",
+              "sparkle": "Sparkle",
+              "fire": "Fire"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Display Brightness"
       },
@@ -378,6 +412,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} speed"
+      },
       "display_brightness": {
         "name": "Display Brightness"
       },

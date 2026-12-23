@@ -21,6 +21,7 @@ from .device_helpers import (
     state_topic,
 )
 from .local_io import (
+    LOCAL_IO_HUMIDITY,
     LOCAL_IO_TEMPERATURE,
     entry_local_io,
     local_io_announced_entity_id,
@@ -49,6 +50,11 @@ async def async_setup_entry(
         HomeTilesLocalTemperatureSensor(entry, base_topic, descriptor)
         for descriptor in entry_local_io(entry)
         if descriptor["type"] == LOCAL_IO_TEMPERATURE
+    )
+    entities.extend(
+        HomeTilesLocalHumiditySensor(entry, base_topic, descriptor)
+        for descriptor in entry_local_io(entry)
+        if descriptor["type"] == LOCAL_IO_HUMIDITY
     )
     async_add_entities(entities)
 
@@ -134,6 +140,13 @@ class HomeTilesLocalTemperatureSensor(SensorEntity):
             self._unsub_available()
             self._unsub_available = None
         await super().async_will_remove_from_hass()
+
+
+class HomeTilesLocalHumiditySensor(HomeTilesLocalTemperatureSensor):
+    """A DHT's humidity, beside its temperature on the panel's GPIO."""
+
+    _attr_icon = "mdi:water-percent"
+    _attr_device_class = SensorDeviceClass.HUMIDITY
 
 
 class Tab5BatterySensor(SensorEntity):

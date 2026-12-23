@@ -67,6 +67,7 @@ class RequestEntityValidationTest(unittest.IsolatedAsyncioTestCase):
             binary_sensors=["binary_sensor.door"],
             weathers=["weather.home"],
             _async_publish_weather_state=publish_weather,
+            _own_io_sensor=lambda entity_id: None,
         )
 
     async def history(self, entity_id):

@@ -10,31 +10,54 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 
-from .const import CONF_LOCAL_IO
+from .const import CONF_LOCAL_DEVICES, CONF_LOCAL_IO
 from .device_helpers import command_topic, state_topic
 
 _LOGGER = logging.getLogger(__name__)
 
 LOCAL_IO_RELAY = "relay"
 LOCAL_IO_TEMPERATURE = "temperature"
+LOCAL_IO_BUTTON = "button"
+LOCAL_IO_ENCODER = "encoder"
+# A DHT's humidity; its temperature is a "temperature" in local_io.
+LOCAL_IO_HUMIDITY = "humidity"
+LOCAL_IO_LED = "led"
 LOCAL_IO_TYPES = {LOCAL_IO_RELAY, LOCAL_IO_TEMPERATURE}
+# Announced in CONF_LOCAL_DEVICES.
+LOCAL_DEVICE_TYPES = {LOCAL_IO_BUTTON, LOCAL_IO_ENCODER, LOCAL_IO_HUMIDITY, LOCAL_IO_LED}
+
+# What the panel reports of a push button and of an encoder's turns
+# (src/io/input_gestures.h in the firmware).
+PRESS_EVENTS = ["press", "double_press", "long_press"]
+TURN_EVENTS = ["turn_left", "turn_right"]
 
 _LOCAL_IO_DOMAINS = {
     LOCAL_IO_RELAY: "switch",
     LOCAL_IO_TEMPERATURE: "sensor",
+    LOCAL_IO_BUTTON: "event",
+    LOCAL_IO_ENCODER: "event",
+    LOCAL_IO_HUMIDITY: "sensor",
+    LOCAL_IO_LED: "light",
 }
 
 MAX_LOCAL_IO_CHANNELS = 64
 MAX_LOCAL_IO_LEGACY_ENTITY_IDS = 8
 _CHANNEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
-_ENTITY_ID_RE = re.compile(r"^(sensor|switch)\.([a-z0-9][a-z0-9_]{0,254})$")
+_ENTITY_ID_RE = re.compile(r"^(event|light|sensor|switch)\.([a-z0-9][a-z0-9_]{0,254})$")
 _TYPE_ALIASES = {
     "relay": LOCAL_IO_RELAY,
     "switch": LOCAL_IO_RELAY,
     "temperature": LOCAL_IO_TEMPERATURE,
     "temperature_sensor": LOCAL_IO_TEMPERATURE,
     "temp": LOCAL_IO_TEMPERATURE,
+    "button": LOCAL_IO_BUTTON,
+    "encoder": LOCAL_IO_ENCODER,
+    "humidity": LOCAL_IO_HUMIDITY,
+    "led": LOCAL_IO_LED,
 }
+# An LED strip's effects, as the panel names them.
+_EFFECT_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+MAX_LED_EFFECTS = 16
 _TEMPERATURE_UNITS = {
     "c": "°C",
     "°c": "°C",
@@ -47,7 +70,9 @@ _TEMPERATURE_UNITS = {
 }
 
 
-def normalise_local_io(raw: Any) -> list[dict[str, Any]]:
+def normalise_local_io(
+    raw: Any, types: set[str] = LOCAL_IO_TYPES
+) -> list[dict[str, Any]]:
     """Return a stable, safe representation of a device's local I/O list.
 
     Validation is deliberately atomic: a malformed non-empty announcement is
@@ -70,7 +95,7 @@ def normalise_local_io(raw: Any) -> list[dict[str, Any]]:
 
         channel_type = _TYPE_ALIASES.get(str(item.get("type") or "").strip().lower())
         channel_id = str(item.get("id") or "").strip()
-        if channel_type not in LOCAL_IO_TYPES or not _CHANNEL_ID_RE.fullmatch(channel_id):
+        if channel_type not in types or not _CHANNEL_ID_RE.fullmatch(channel_id):
             raise ValueError(f"invalid_local_io_item_{index}")
         if channel_id in seen_ids:
             raise ValueError(f"duplicate_local_io_id_{channel_id}")
@@ -129,6 +154,15 @@ def normalise_local_io(raw: Any) -> list[dict[str, Any]]:
             raw_unit = str(item.get("unit") or "°C").strip().lower()
             descriptor["unit"] = _TEMPERATURE_UNITS.get(raw_unit, "°C")
             descriptor["precision"] = _normalise_precision(item.get("precision"))
+        if channel_type == LOCAL_IO_ENCODER:
+            descriptor["button"] = item.get("button") is True
+        if channel_type == LOCAL_IO_HUMIDITY:
+            descriptor["unit"] = "%"
+            descriptor["precision"] = _normalise_precision(item.get("precision"))
+        if channel_type == LOCAL_IO_LED:
+            effects = item.get("effects") if isinstance(item.get("effects"), list) else []
+            names = [name for name in effects if isinstance(name, str) and _EFFECT_RE.fullmatch(name)]
+            descriptor["effects"] = list(dict.fromkeys(["off", *names]))[:MAX_LED_EFFECTS]
         result.append(descriptor)
 
     # A legacy ID can identify only one channel and must not collide with any
@@ -165,23 +199,54 @@ def normalise_local_io(raw: Any) -> list[dict[str, Any]]:
     return result
 
 
+def normalise_local_devices(raw: Any) -> list[dict[str, Any]]:
+    """Return the safe representation of a panel's newer channel types.
+
+    Unlike local_io this list skips a type this Bridge does not know yet: a
+    newer panel must not lose its whole announcement over it.
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError("invalid_local_devices")
+    return normalise_local_io(
+        [item for item in raw
+         if not isinstance(item, dict) or item.get("type") in LOCAL_DEVICE_TYPES],
+        LOCAL_DEVICE_TYPES,
+    )
+
+
 def entry_local_io(entry: ConfigEntry) -> list[dict[str, Any]]:
-    """Return validated local I/O descriptors stored for a config entry."""
+    """Return the validated channels stored for a config entry: the relays and
+    temperature sensors, then those of the newer types."""
     data = dict(entry.data or {})
     if entry.options:
         data.update(entry.options)
     if CONF_LOCAL_IO in (entry.data or {}):
         data[CONF_LOCAL_IO] = entry.data[CONF_LOCAL_IO]
-    try:
-        return normalise_local_io(data.get(CONF_LOCAL_IO))
-    except ValueError:
-        _LOGGER.warning("HomeTiles config entry %s has invalid local_io data", entry.entry_id)
-        return []
+    result: list[dict[str, Any]] = []
+    for key, normalise in (
+        (CONF_LOCAL_IO, normalise_local_io),
+        (CONF_LOCAL_DEVICES, normalise_local_devices),
+    ):
+        try:
+            result.extend(normalise(data.get(key)))
+        except ValueError:
+            _LOGGER.warning(
+                "HomeTiles config entry %s has invalid %s data", entry.entry_id, key
+            )
+    return result
 
 
 def local_io_unique_id(device_id: str, descriptor: dict[str, Any]) -> str:
     """Build the stable Home Assistant unique ID for a local I/O entity."""
     return f"{device_id}_local_io_{descriptor['type']}_{descriptor['id']}"
+
+
+def local_io_unique_ids(device_id: str, descriptor: dict[str, Any]) -> list[str]:
+    """Every unique ID a channel's entities have: an LED strip also has its speed."""
+    unique_id = local_io_unique_id(device_id, descriptor)
+    return [unique_id, f"{unique_id}_speed"] if descriptor["type"] == LOCAL_IO_LED else [unique_id]
 
 
 def local_io_domain(channel_type: str) -> str:
@@ -240,6 +305,57 @@ def local_io_state_topic(base_topic: str, channel_id: str) -> str:
 def local_io_command_topic(base_topic: str, channel_id: str) -> str:
     """Return the non-retained command topic used by a local relay."""
     return command_topic(base_topic, f"io/{channel_id}")
+
+
+def local_device_event_types(descriptor: dict[str, Any]) -> list[str]:
+    """Return the events a push button or an encoder of this panel can send."""
+    if descriptor["type"] == LOCAL_IO_BUTTON:
+        return list(PRESS_EVENTS)
+    return TURN_EVENTS + (PRESS_EVENTS if descriptor["button"] else [])
+
+
+def parse_input_event(
+    payload: Any, event_types: list[str]
+) -> tuple[str, dict[str, Any]] | None:
+    """Parse {"event_type": "turn_right", "steps": 3}; steps only of a turn."""
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("event_type") not in event_types:
+        return None
+    event_type = data["event_type"]
+    if event_type not in TURN_EVENTS:
+        return event_type, {}
+    steps = data.get("steps")
+    if type(steps) is not int or not 0 < steps <= 65535:
+        return None
+    return event_type, {"steps": steps}
+
+
+def parse_light_payload(payload: Any) -> dict[str, Any] | None:
+    """Parse an LED strip's state: {"state":"on","brightness":200,
+    "rgb_color":[255,0,0],"effect":"rainbow","speed":70}."""
+    try:
+        data = json.loads(payload)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("state") not in ("on", "off"):
+        return None
+    result: dict[str, Any] = {"on": data["state"] == "on"}
+    brightness = data.get("brightness")
+    if type(brightness) is int and 0 <= brightness <= 255:
+        result["brightness"] = brightness
+    rgb = data.get("rgb_color")
+    if isinstance(rgb, list) and len(rgb) == 3 and all(type(c) is int and 0 <= c <= 255 for c in rgb):
+        result["rgb_color"] = tuple(rgb)
+    effect = data.get("effect")
+    if isinstance(effect, str) and _EFFECT_RE.fullmatch(effect):
+        result["effect"] = effect
+    speed = data.get("speed")
+    if type(speed) is int and 1 <= speed <= 100:
+        result["speed"] = speed
+    return result
 
 
 def parse_on_off_payload(payload: Any) -> bool | None:
@@ -301,7 +417,6 @@ def _normalise_precision(value: Any) -> int:
 
 def _default_channel_name(channel_id: str, channel_type: str) -> str:
     label = channel_id.replace("_", " ").replace("-", " ").strip().title()
-    if label.lower().startswith(("relay", "temperature", "temp")):
+    if label.lower().startswith(("relay", "temperature", "temp", "button", "encoder")):
         return label
-    prefix = "Relay" if channel_type == LOCAL_IO_RELAY else "Temperature"
-    return f"{prefix} {label}".strip()
+    return f"{channel_type.title()} {label}".strip()

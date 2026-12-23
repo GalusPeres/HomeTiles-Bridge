@@ -223,6 +223,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Evento",
+            "state": {
+              "press": "Premuto",
+              "double_press": "Doppia pressione",
+              "long_press": "Pressione prolungata",
+              "turn_left": "Girato a sinistra",
+              "turn_right": "Girato a destra"
+            }
+          },
+          "steps": {
+            "name": "Passi"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Messaggi"
@@ -375,6 +394,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Spento",
+              "rainbow": "Arcobaleno",
+              "color_cycle": "Ciclo di colori",
+              "breathe": "Respiro",
+              "chase": "Inseguimento",
+              "sparkle": "Scintillio",
+              "fire": "Fuoco"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Luminosità del display"
       },
@@ -383,6 +417,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} velocità"
+      },
       "display_brightness": {
         "name": "Luminosità del display"
       },

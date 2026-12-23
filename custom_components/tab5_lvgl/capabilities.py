@@ -26,7 +26,7 @@ def merged_capabilities_data(entry) -> dict[str, Any]:
     # Capabilities are device-announced; stale options must never override them.
     data = dict(entry.data or {})
     data.update({key: value for key, value in (entry.options or {}).items()
-                 if key not in (CAPABILITIES, "local_io")})
+                 if key not in (CAPABILITIES, "local_io", "local_devices")})
     return data
 
 

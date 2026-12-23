@@ -223,6 +223,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Événement",
+            "state": {
+              "press": "Appui",
+              "double_press": "Double appui",
+              "long_press": "Appui long",
+              "turn_left": "Tourné à gauche",
+              "turn_right": "Tourné à droite"
+            }
+          },
+          "steps": {
+            "name": "Pas"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Messages"
@@ -375,6 +394,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Aucun",
+              "rainbow": "Arc-en-ciel",
+              "color_cycle": "Cycle de couleurs",
+              "breathe": "Respiration",
+              "chase": "Chenillard",
+              "sparkle": "Scintillement",
+              "fire": "Feu"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Luminosit\u00e9 de l'\u00e9cran"
       },
@@ -383,6 +417,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} vitesse"
+      },
       "display_brightness": {
         "name": "Luminosit\u00e9 de l'\u00e9cran"
       },

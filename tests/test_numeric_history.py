@@ -459,10 +459,12 @@ class HistoryReplyTest(unittest.IsolatedAsyncioTestCase):
             "state_changes_during_period": self.recorder, "get_last_state_changes": None,
             "statistics_during_period": self.stats, "get_statistics_metadata": self.stats.get_metadata,
             "get_statistics_display_unit": self.stats.get_display_unit,
+            "TemperatureConverter": types.SimpleNamespace(VALID_UNITS=set()),
         })
         self.bridge = types.SimpleNamespace(
             hass=types.SimpleNamespace(states=types.SimpleNamespace(get=self.states.get)),
-            history_response_topic=self.TOPIC, sensors=[ENTITY], binary_sensors=[])
+            history_response_topic=self.TOPIC, sensors=[ENTITY], binary_sensors=[],
+            _own_io_sensor=lambda entity_id: None)
 
     async def ask(self, payload):
         self.published.clear()

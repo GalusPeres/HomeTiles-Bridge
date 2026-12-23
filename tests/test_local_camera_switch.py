@@ -225,7 +225,7 @@ class WithdrawnCameraSwitchTest(unittest.TestCase):
             del registry.entities[entity_id]
         registry.async_remove = remove
         scope = {"er": types.SimpleNamespace(async_get=lambda hass: registry),
-                 "entry_device_id": lambda entry: "mac", "CONF_LOCAL_IO": "local_io",
+                 "entry_device_id": lambda entry: "mac", "CONF_LOCAL_IO": "local_io", "CONF_LOCAL_DEVICES": "local_devices",
                  "DOMAIN": "tab5_lvgl",
                  "merged_capabilities_data": caps.merged_capabilities_data,
                  "stale_internal_sensor": caps.stale_internal_sensor,
@@ -235,6 +235,7 @@ class WithdrawnCameraSwitchTest(unittest.TestCase):
                  "stale_speaker": caps.stale_speaker,
                  "entry_local_io": lambda entry: entry.data.get("local_io", []),
                  "local_io_unique_id": lambda device_id, item: f"{device_id}_local_io_{item['type']}_{item['id']}",
+                 "local_io_unique_ids": lambda device_id, item: [f"{device_id}_local_io_{item['type']}_{item['id']}"],
                  "_LOGGER": logging.getLogger(__name__)}
         tree = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
         functions = [node for node in tree.body

@@ -77,6 +77,7 @@ try:
 except Exception:  # pragma: no cover - older HA fallback
   get_url = None
 from homeassistant.util import dt as dt_util, slugify
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 # Every MQTT call also reaches panels on the direct link (link_mqtt.py).
 from . import link_mqtt as mqtt
@@ -165,6 +166,7 @@ from .const import (
   CONF_VACUUMS,
   CONF_HA_PREFIX,
   CONF_LIGHTS,
+  CONF_LOCAL_DEVICES,
   CONF_LOCAL_IO,
   CONF_LOCKS,
   CONF_MANUFACTURER,
@@ -352,6 +354,9 @@ from .request_limits import (
 )
 from .sun_times import sun_days, sun_entries
 from .local_io import (
+  LOCAL_DEVICE_TYPES,
+  LOCAL_IO_HUMIDITY,
+  LOCAL_IO_LED,
   LOCAL_IO_RELAY,
   LOCAL_IO_TEMPERATURE,
   entry_local_io,
@@ -360,6 +365,8 @@ from .local_io import (
   local_io_legacy_collision_index,
   local_io_migration_target_entity_id,
   local_io_unique_id,
+  local_io_unique_ids,
+  normalise_local_devices,
   normalise_local_io,
 )
 from .sensor_selection import (
@@ -384,6 +391,9 @@ ASSIST_PLATFORMS = ["assist_satellite", "number"]
 # Forwarded only for panels whose firmware shows messages on its status card
 # (the "messages" capability): one notify entity per panel.
 MESSAGE_PLATFORMS = ["notify"]
+# Forwarded only for panels with a push button or a rotary encoder on their I/O
+# page: one event entity each.
+INPUT_PLATFORMS = ["event"]
 
 MEDIA_COVER_MAX_BYTES = 14000
 # Home Assistant sends SUBSCRIBE packets batched, a moment after async_subscribe
@@ -1142,7 +1152,8 @@ def _preserved_user_sensor_ids(hass: HomeAssistant, entry: ConfigEntry | None,
     if owner.entry_id == entry.entry_id and incoming_data:
       data.update(incoming_data)
     expected = {local_io_unique_id(entry_device_id(owner), item)
-                for item in data.get(CONF_LOCAL_IO, entry_local_io(owner))}
+                for item in [*data.get(CONF_LOCAL_IO, entry_local_io(owner)), *data.get(CONF_LOCAL_DEVICES, [])]
+                if isinstance(item, dict) and "type" in item and "id" in item}
     for entity_id in tuple(protected):
       entity = registry.async_get(entity_id)
       if (entity is None or entity.platform != DOMAIN or entity.domain != "sensor"
@@ -1209,7 +1220,7 @@ def _runtime_managed_sensor_entity_ids(
     [str(label).strip() for label in device_labels if str(label or "").strip()]
   )
   for descriptor in local_io_descriptors:
-    if descriptor.get("type") != LOCAL_IO_TEMPERATURE:
+    if descriptor.get("type") not in (LOCAL_IO_TEMPERATURE, LOCAL_IO_HUMIDITY):
       continue
     if announced_entity_id := local_io_announced_entity_id(descriptor):
       announced_entity_ids.add(announced_entity_id)
@@ -1301,6 +1312,12 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
     platforms.append("number")
   if supports(merged_capabilities_data(entry), "messages"):
     platforms.extend(MESSAGE_PLATFORMS)
+  types = {item["type"] for item in entry_local_io(entry)}
+  if types & {"button", "encoder"}:
+    platforms.extend(INPUT_PLATFORMS)
+  # An LED strip's speed.
+  if LOCAL_IO_LED in types and "number" not in platforms:
+    platforms.append("number")
   return platforms
 
 
@@ -1311,8 +1328,9 @@ def _remove_stale_local_io_entities(hass: HomeAssistant, entry: ConfigEntry) -> 
   local_io_announced = CONF_LOCAL_IO in merged
   legacy_temperature_id = f"{device_id}_external_temperature"
   expected = {
-    local_io_unique_id(device_id, descriptor)
+    unique_id
     for descriptor in entry_local_io(entry)
+    for unique_id in local_io_unique_ids(device_id, descriptor)
   }
   registry = er.async_get(hass)
   stale: List[str] = []
@@ -2034,6 +2052,23 @@ class Tab5Bridge:
         by_unique_id[entity.unique_id] = entity.entity_id
     return [by_unique_id[item] for item in expected if item in by_unique_id]
 
+  def _own_io_sensor(self, asked: str) -> Optional[Tuple[Optional[str], str]]:
+    """The entity of a sensor on this panel's own pins and the unit the panel
+    reads it in, or None for any other entity.
+
+    The panel asks by the ID it announced. Home Assistant can know the sensor
+    by another one: renamed there, or with _2 for the second panel of a model,
+    whose announced ID is the first panel's sensor.
+    """
+    for descriptor in entry_local_io(self.entry):
+      if descriptor["type"] not in (LOCAL_IO_TEMPERATURE, LOCAL_IO_HUMIDITY):
+        continue
+      if asked != local_io_announced_entity_id(descriptor) and asked not in descriptor.get("legacy_entity_ids", ()):
+        continue
+      unique_id = local_io_unique_id(entry_device_id(self.entry), descriptor)
+      return er.async_get(self.hass).async_get_entity_id("sensor", DOMAIN, unique_id), descriptor["unit"]
+    return None
+
   def _collect_all_entries_entities(self, entries: Optional[Iterable[ConfigEntry]] = None) -> Dict[str, Any]:
     """Merge entity lists from all config entries in this integration (or
     from `entries`)."""
@@ -2133,13 +2168,15 @@ class Tab5Bridge:
       "sensor", LOCAL_IO_TEMPERATURE
     )
     local_relays = self._resolve_local_io_entities("switch", LOCAL_IO_RELAY)
+    local_humidities = self._resolve_local_io_entities("sensor", LOCAL_IO_HUMIDITY)
+    local_strips = self._resolve_local_io_entities("light", LOCAL_IO_LED)
     camera_sources = self._resolve_camera_source_entities()
 
     def lists_of(source: Dict[str, Any]) -> Dict[str, List[str]]:
       # Releases of a set of entries with this panel's own entities.
       return {
-        "sensors": _unique_entities(source["sensors"] + internal_sensors + local_temperatures),
-        "binary_sensors": source["binary_sensors"], "lights": source["lights"],
+        "sensors": _unique_entities(source["sensors"] + internal_sensors + local_temperatures + local_humidities),
+        "binary_sensors": source["binary_sensors"], "lights": _unique_entities(source["lights"] + local_strips),
         "switches": _unique_entities(source["switches"] + local_relays),
         "media_players": source["media_players"], "climates": source["climates"],
         "numbers": source["numbers"], "selects": source["selects"], "datetimes": source["datetimes"],
@@ -4885,11 +4922,16 @@ class Tab5Bridge:
     if not entity_id:
       _LOGGER.warning("Tab5 history request ignored (missing entity_id)")
       return
-    # Only configured entities may be read. Binary sensors stay allowed for
-    # legacy Sensor tiles of firmware before v0.6.9. The numeric protocol has
-    # no error field, so an unconfigured entity gets no reply at all.
-    if entity_id not in self.sensors and entity_id not in self.binary_sensors:
-      _LOGGER.debug("Tab5 history request ignored (entity not configured): %s", entity_id)
+    asked = entity_id
+    own = self._own_io_sensor(asked)
+    entity_id, own_unit = own or (asked, None)
+    # Only configured entities may be read, and the panel's own sensors (the
+    # lists learn a new name in Home Assistant only when they are built again).
+    # Binary sensors stay allowed for legacy Sensor tiles of firmware before
+    # v0.6.9. The numeric protocol has no error field, so an unconfigured
+    # entity gets no reply at all.
+    if not entity_id or (own is None and entity_id not in self.sensors and entity_id not in self.binary_sensors):
+      _LOGGER.debug("Tab5 history request ignored (entity not configured): %s", asked)
       return
 
     # Up to 30 days (720 h) in steps of up to a day: the panel graphs 1H by
@@ -4956,7 +4998,7 @@ class Tab5Bridge:
     numeric_points = sum(1 for v in values if v is not None)
     _LOGGER.debug("Tab5 history response for %s: %d/%d points", entity_id, numeric_points, len(values))
     response: Dict[str, Any] = {
-      "entity_id": entity_id,
+      "entity_id": asked,
       "hours": hours,
       "period_minutes": period_minutes,
       "stat": stat,
@@ -4971,6 +5013,17 @@ class Tab5Bridge:
       if isinstance(name, str) and name.strip():
         response["name"] = name.strip()
       response["current"] = state.state
+
+    if own_unit != state_unit and {own_unit, state_unit} <= TemperatureConverter.VALID_UNITS:
+      # The panel shows its own sensor in Celsius; Home Assistant keeps it in
+      # the unit of its settings.
+      def in_own_unit(value: Optional[float]) -> Optional[float]:
+        return None if value is None else round(TemperatureConverter.convert(value, state_unit, own_unit), 3)
+
+      response["values"] = [in_own_unit(value) for value in values]
+      response["unit"] = own_unit
+      if current_numeric is not None:
+        response["current"] = str(in_own_unit(current_numeric))
 
     await mqtt.async_publish(
       self.hass,
@@ -8117,9 +8170,10 @@ async def _async_process_bridge_config(
     # than user-selected. Unlike the shared entity lists above, an explicit
     # empty list must therefore remove channels that disappeared from firmware.
     # If the field is absent (older firmware), keep the last known list.
-    if CONF_LOCAL_IO in data and existing.get(CONF_LOCAL_IO) != data[CONF_LOCAL_IO]:
-      existing[CONF_LOCAL_IO] = data[CONF_LOCAL_IO]
-      changed = True
+    for key, missing in ((CONF_LOCAL_IO, None), (CONF_LOCAL_DEVICES, [])):
+      if key in data and existing.get(key, missing) != data[key]:
+        existing[key] = data[key]
+        changed = True
     if CAPABILITIES in data and existing.get(CAPABILITIES) != data[CAPABILITIES]:
       existing[CAPABILITIES] = data[CAPABILITIES]
       changed = True
@@ -8371,6 +8425,8 @@ def _payload_to_entry_data(payload: Dict[str, Any]) -> Dict[str, Any]:
     if local_io_raw is None:
       raise ValueError("invalid_local_io")
     data[CONF_LOCAL_IO] = normalise_local_io(local_io_raw)
+    # Firmware before v0.9.12 has none: a panel set back to it loses them.
+    data[CONF_LOCAL_DEVICES] = normalise_local_devices(payload.get(CONF_LOCAL_DEVICES))
   return data
 
 

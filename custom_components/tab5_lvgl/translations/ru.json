@@ -223,6 +223,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Событие",
+            "state": {
+              "press": "Нажатие",
+              "double_press": "Двойное нажатие",
+              "long_press": "Долгое нажатие",
+              "turn_left": "Поворот влево",
+              "turn_right": "Поворот вправо"
+            }
+          },
+          "steps": {
+            "name": "Шаги"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Сообщения"
@@ -375,6 +394,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Выкл.",
+              "rainbow": "Радуга",
+              "color_cycle": "Смена цветов",
+              "breathe": "Дыхание",
+              "chase": "Бегущий огонь",
+              "sparkle": "Мерцание",
+              "fire": "Огонь"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Яркость дисплея"
       },
@@ -383,6 +417,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} скорость"
+      },
       "display_brightness": {
         "name": "Яркость дисплея"
       },

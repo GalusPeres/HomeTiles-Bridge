@@ -223,6 +223,25 @@
     }
   },
   "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "Zdarzenie",
+            "state": {
+              "press": "Naciśnięto",
+              "double_press": "Naciśnięto dwukrotnie",
+              "long_press": "Naciśnięto długo",
+              "turn_left": "Obrócono w lewo",
+              "turn_right": "Obrócono w prawo"
+            }
+          },
+          "steps": {
+            "name": "Kroki"
+          }
+        }
+      }
+    },
     "notify": {
       "messages": {
         "name": "Powiadomienia"
@@ -375,6 +394,21 @@
       }
     },
     "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "Wyłączony",
+              "rainbow": "Tęcza",
+              "color_cycle": "Zmiana kolorów",
+              "breathe": "Oddychanie",
+              "chase": "Biegnące światło",
+              "sparkle": "Iskrzenie",
+              "fire": "Ogień"
+            }
+          }
+        }
+      },
       "display_brightness": {
         "name": "Jasno\u015b\u0107 wy\u015bwietlacza"
       },
@@ -383,6 +417,9 @@
       }
     },
     "number": {
+      "strip_speed": {
+        "name": "{name} prędkość"
+      },
       "display_brightness": {
         "name": "Jasno\u015b\u0107 wy\u015bwietlacza"
       },

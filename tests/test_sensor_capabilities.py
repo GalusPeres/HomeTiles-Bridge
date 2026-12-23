@@ -8,6 +8,7 @@ import re
 import types
 import unittest
 
+from test_local_io_smoke import LOCAL_IO
 from test_view_navigation import ROOT, load_module
 
 CAPS = load_module("capabilities")
@@ -32,8 +33,9 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
                  "Tab5BatterySensor": lambda *args: "battery",
                  "Tab5ExternalTemperatureSensor": lambda *args: "legacy_temperature",
                  "HomeTilesLocalTemperatureSensor": lambda entry, base, descriptor: descriptor["id"],
+                 "HomeTilesLocalHumiditySensor": lambda entry, base, descriptor: descriptor["id"],
                  "entry_local_io": lambda entry: entry.data.get("local_io", []),
-                 "LOCAL_IO_TEMPERATURE": "temperature"}
+                 "LOCAL_IO_TEMPERATURE": "temperature", "LOCAL_IO_HUMIDITY": "humidity"}
         extract("sensor.py", {"async_setup_entry"}, scope)
         result = []
         await scope["async_setup_entry"](None, types.SimpleNamespace(data=data, options={}), result.extend)
@@ -70,6 +72,7 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
             "CAPABILITIES": "capabilities",
             "normalise_capabilities": CAPS.normalise_capabilities,
             "normalise_local_io": lambda value: value,
+            "normalise_local_devices": LOCAL_IO.normalise_local_devices,
             "_normalise_topic": lambda value, fallback: value or fallback,
             "_unique_entities": lambda values: list(dict.fromkeys(values)),
             "_split_weather_entities": lambda values: ([], values),
@@ -115,6 +118,16 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
         bad = dict(payload, capabilities={"battery_soc": "false"})
         await scope["_async_process_bridge_config"](hass, bad)
         self.assertEqual(len(updates), 1)
+        # Push buttons and encoders come in a list of their own: stored once,
+        # and gone again when the panel goes back to firmware without it.
+        knob = {"id": "encoder_1", "type": "encoder", "name": "Knob",
+                "entity_id": "event.panel_knob", "button": True}
+        announced = dict(payload, local_devices=[knob])
+        await scope["_async_process_bridge_config"](hass, announced)
+        await scope["_async_process_bridge_config"](hass, announced)
+        self.assertEqual((len(updates), entry.data["local_devices"]), (2, [knob]))
+        await scope["_async_process_bridge_config"](hass, payload)
+        self.assertEqual((len(updates), entry.data["local_devices"]), (3, []))
 
     def test_actual_registry_migration_is_owned_capability_based_and_idempotent(self):
         def entity(entity_id, unique_id, entry="this", platform="tab5_lvgl", domain="sensor"):
@@ -133,11 +146,12 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
             del registry.entities[entity_id]
         registry.async_remove = remove
         scope = {"er": types.SimpleNamespace(async_get=lambda hass: registry),
-                 "entry_device_id": lambda entry: "mac", "CONF_LOCAL_IO": "local_io", "DOMAIN": "tab5_lvgl",
+                 "entry_device_id": lambda entry: "mac", "CONF_LOCAL_IO": "local_io", "CONF_LOCAL_DEVICES": "local_devices", "DOMAIN": "tab5_lvgl",
                  "merged_capabilities_data": CAPS.merged_capabilities_data,
                  "stale_internal_sensor": CAPS.stale_internal_sensor,
                  "entry_local_io": lambda entry: entry.data.get("local_io", []),
                  "local_io_unique_id": lambda device_id, descriptor: f"{device_id}_local_io_{descriptor['id']}",
+                 "local_io_unique_ids": lambda device_id, descriptor: [f"{device_id}_local_io_{descriptor['id']}"],
                  "_LOGGER": logging.getLogger(__name__)}
         extract("__init__.py", {"_remove_stale_local_io_entities"}, scope)
         entry = types.SimpleNamespace(entry_id="this", data={"model": "waveshare_touch_lcd_4_3",
@@ -175,6 +189,7 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
             "CAPABILITIES": "capabilities",
             "normalise_capabilities": CAPS.normalise_capabilities,
             "normalise_local_io": lambda value: value,
+            "normalise_local_devices": LOCAL_IO.normalise_local_devices,
             "_normalise_topic": lambda value, fallback: value or fallback,
             "_unique_entities": lambda values: list(dict.fromkeys(values)),
             "_split_weather_entities": lambda values: ([], values),
@@ -227,7 +242,7 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
             del registry.entities[entity_id]
         registry.async_remove = remove
         scope = {"er": types.SimpleNamespace(async_get=lambda hass: registry),
-                 "entry_device_id": lambda entry: "mac", "CONF_LOCAL_IO": "local_io", "DOMAIN": "tab5_lvgl",
+                 "entry_device_id": lambda entry: "mac", "CONF_LOCAL_IO": "local_io", "CONF_LOCAL_DEVICES": "local_devices", "DOMAIN": "tab5_lvgl",
                  "merged_capabilities_data": CAPS.merged_capabilities_data,
                  "stale_internal_sensor": CAPS.stale_internal_sensor,
                  "stale_local_camera": CAPS.stale_local_camera,
@@ -235,6 +250,7 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
                  "stale_display_controls": CAPS.stale_display_controls, "stale_timer_settings": CAPS.stale_timer_settings,
                  "entry_local_io": lambda entry: entry.data.get("local_io", []),
                  "local_io_unique_id": lambda device_id, descriptor: f"{device_id}_local_io_{descriptor['id']}",
+                 "local_io_unique_ids": lambda device_id, descriptor: [f"{device_id}_local_io_{descriptor['id']}"],
                  "_LOGGER": logging.getLogger(__name__)}
         extract("__init__.py", {"_remove_stale_local_io_entities"}, scope)
         supported = types.SimpleNamespace(entry_id="this", options={}, data={
@@ -260,8 +276,8 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
                  "_unique_entities": lambda values: list(dict.fromkeys(values)),
                  "slugify": lambda value: re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_"),
                  "runtime_sensor_entity_id_candidates": SELECTION.runtime_sensor_entity_id_candidates,
-                 "DOMAIN": "tab5_lvgl", "LOCAL_IO_TEMPERATURE": "temperature",
-                 "CONF_DEVICE_NAME": "device_name", "CONF_MODEL": "model", "CONF_DEVICE_ID": "device_id", "CONF_LOCAL_IO": "local_io"}
+                 "DOMAIN": "tab5_lvgl", "LOCAL_IO_TEMPERATURE": "temperature", "LOCAL_IO_HUMIDITY": "humidity",
+                 "CONF_DEVICE_NAME": "device_name", "CONF_MODEL": "model", "CONF_DEVICE_ID": "device_id", "CONF_LOCAL_IO": "local_io", "CONF_LOCAL_DEVICES": "local_devices"}
         extract("__init__.py", {"_runtime_managed_sensor_entity_ids"}, scope)
         runtime = scope["_runtime_managed_sensor_entity_ids"](None, entry)
         self.assertNotIn(user.entity_id, runtime)
@@ -295,7 +311,8 @@ class SensorCapabilitiesTest(unittest.IsolatedAsyncioTestCase):
                  "merged_capabilities_data": CAPS.merged_capabilities_data,
                  "entry_device_id": lambda entry: "mac", "entry_local_io": lambda entry: [],
                  "local_io_unique_id": lambda device_id, item: f"{device_id}_local_io_{item['id']}",
-                 "stale_internal_sensor": CAPS.stale_internal_sensor, "CONF_LOCAL_IO": "local_io",
+                 "local_io_unique_ids": lambda device_id, item: [f"{device_id}_local_io_{item['id']}"],
+                 "stale_internal_sensor": CAPS.stale_internal_sensor, "CONF_LOCAL_IO": "local_io", "CONF_LOCAL_DEVICES": "local_devices",
                  "CONF_SENSORS": "sensors", "_LOGGER": logging.getLogger(__name__),
                  "clean_stored_sensor_selections": SELECTION.clean_stored_sensor_selections,
                  "_runtime_managed_sensor_entity_ids": lambda *args: set(selected)}

@@ -12,6 +12,10 @@ CONF_MANUFACTURER = "manufacturer"
 CONF_MODEL = "model"
 CONF_DEVICE_NAME = "device_name"
 CONF_LOCAL_IO = "local_io"
+# The panel's channels of a newer type (push buttons, rotary encoders),
+# announced beside local_io: a Bridge before v0.9.12 refuses a whole local_io
+# list with a type it does not know.
+CONF_LOCAL_DEVICES = "local_devices"
 # Pairing key (hex) of the encrypted command channel (pairing.py,
 # command_channel.py); absent means unencrypted commands exactly as before.
 CONF_COMMAND_PAIRING = "command_pairing_key"
