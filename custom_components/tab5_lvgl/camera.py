@@ -417,7 +417,7 @@ class HomeTilesLocalCamera(Camera):
             host = await ha_network.async_get_source_ip(self.hass, target_ip=device_ip)
         else:
             host = await ha_network.async_get_source_ip(self.hass)
-        host = advertised_host(host)
+        host = advertised_host(host, getattr(bridge, "_advertise_host", None))
         return (host, port) if valid_ipv4(host) else None
 
     async def handle_async_mjpeg_stream(self, request):

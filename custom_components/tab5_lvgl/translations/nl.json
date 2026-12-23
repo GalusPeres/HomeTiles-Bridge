@@ -13,10 +13,12 @@
         "title": "Paneel via IP-adres",
         "description": "Druk eerst op het paneel op Pair (Settings > System > Security) en vul daarna hier het IP-adres in. Het paneel toont het onder Settings > WiFi. Tip: geef het paneel een vast IP-adres in je router.",
         "data": {
-          "host": "IP-adres van het paneel"
+          "host": "IP-adres van het paneel",
+          "advertise_host": "Adres van Home Assistant voor het paneel (optioneel)"
         },
         "data_description": {
-          "host": "Bijvoorbeeld 192.168.1.50"
+          "host": "Bijvoorbeeld 192.168.1.50",
+          "advertise_host": "Alleen als het paneel het adres niet kan bereiken dat Home Assistant zelf bepaalt, bijvoorbeeld bij Home Assistant in een container zonder hostnetwerk. Vul het IPv4-adres in waarop het paneel Home Assistant bereikt."
         }
       },
       "manual": {
@@ -95,7 +97,8 @@
       "link_unsupported": "De firmware van het paneel kan nog niet rechtstreeks verbinden. Werk eerst het paneel bij.",
       "invalid_host": "Vul het IP-adres van het paneel in, bijvoorbeeld 192.168.1.50.",
       "link_press_pair": "Op het paneel is niet op Pair gedrukt (of de twee minuten zijn voorbij). Druk eerst op het paneel op Pair (Settings > System > Security) en verstuur daarna opnieuw.",
-      "link_window_closed": "Het paneel accepteert de verbinding niet meer. Druk opnieuw op Pair op het paneel en voeg het binnen twee minuten toe."
+      "link_window_closed": "Het paneel accepteert de verbinding niet meer. Druk opnieuw op Pair op het paneel en voeg het binnen twee minuten toe.",
+      "invalid_advertise_host": "Vul een IPv4-adres in, bijvoorbeeld 192.168.1.10, of laat het veld leeg."
     },
     "abort": {
       "missing_device_id": "Het gevonden apparaat heeft geen geldige identificatie gestuurd.",
@@ -113,7 +116,8 @@
       "link_failed": "Het paneel antwoordde niet of het koppelen is afgebroken. Koppel opnieuw op het paneel onder Settings > System > Security, of voeg het hier nog een keer toe.",
       "link_rejected": "Geweigerd. Het paneel is niet toegevoegd.",
       "link_press_pair": "Druk op het paneel onder Settings > System > Security op Pair; daarna verschijnt het hier.",
-      "link_switched": "Klaar. Het paneel is nu rechtstreeks en versleuteld verbonden."
+      "link_switched": "Klaar. Het paneel is nu rechtstreeks en versleuteld verbonden.",
+      "link_unreachable": "Het paneel kreeg het adres {host}:{port} maar heeft er geen verbinding mee gemaakt. Controleer of het paneel dit adres en deze TCP-poort kan bereiken: een firewall tussen de netwerken, of Home Assistant in een container die de poort niet doorgeeft of een ander adres heeft. Druk daarna opnieuw op Koppelen op het paneel en voeg het nog een keer toe."
     }
   },
   "options": {
@@ -134,7 +138,11 @@
           "ha_prefix": "HA-entiteitsprefix",
           "device_name": "Apparaatnaam (optioneel)",
           "manufacturer": "Fabrikant (optioneel)",
-          "model": "Model (optioneel)"
+          "model": "Model (optioneel)",
+          "advertise_host": "Adres van Home Assistant voor het paneel (optioneel)"
+        },
+        "data_description": {
+          "advertise_host": "Alleen als het paneel het adres niet kan bereiken dat Home Assistant zelf bepaalt. Camera- en audiostreams gebruiken het meteen; het paneel houdt het verbindingsadres dat het bij het toevoegen kreeg, dus voeg het opnieuw toe om dat te wijzigen."
         }
       },
       "entities": {
@@ -188,13 +196,24 @@
         "data": {
           "remove_pairing": "Versleuteling uitschakelen"
         }
+      },
+      "network": {
+        "title": "Netwerkpoorten",
+        "description": "De panelen verbinden via deze TCP-poorten met Home Assistant. Leeg betekent de eerste vrije poort van het bereik (verbinding 8140–8147, camera en audio 8124–8131). Leg een poort vast ({port_min}–{port_max}) wanneer een firewallregel of de poortkoppeling van een container die moet noemen.\n\nEen wijziging geldt na een herstart van Home Assistant. Een paneel dat al verbonden is, houdt de verbindingspoort die het bij het toevoegen kreeg; voeg het opnieuw toe nadat je die poort hebt gewijzigd.",
+        "data": {
+          "link_port": "Verbindingspoort",
+          "stream_port": "Poort voor camera en audio"
+        }
       }
     },
     "error": {
       "invalid_scene_map": "Aliassen moeten het patroon alias=entity_id volgen (één per regel).",
       "invalid_editable_entities": "Kies passende entiteiten van het type getal, keuzelijst of datum/tijd.",
       "pairing_nothing_selected": "Niets gewijzigd. Vink het vakje aan om de versleuteling uit te schakelen.",
-      "invalid_access_codes": "Maximaal 10 codes, gescheiden door komma's, elk hooguit 32 tekens."
+      "invalid_access_codes": "Maximaal 10 codes, gescheiden door komma's, elk hooguit 32 tekens.",
+      "invalid_advertise_host": "Vul een IPv4-adres in, bijvoorbeeld 192.168.1.10, of laat het veld leeg.",
+      "invalid_listen_port": "Vul een poort tussen 1024 en 65535 in, of laat het veld leeg.",
+      "listen_ports_equal": "De twee poorten moeten verschillen."
     },
     "abort": {
       "pairing_removed": "Versleuteling uitgeschakeld. Het scherm schakelt haar ook uit zodra het verbinding maakt.",

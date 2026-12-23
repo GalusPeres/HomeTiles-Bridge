@@ -21,7 +21,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from .command_channel import entry_pairing_key, entry_removing_key, key_id_for_key
 from .link_broker import PAIR_BRIDGE_LEAF, PAIR_PANEL_LEAF, LinkBroker
 from .link_protocol import REFUSE_BASE, REFUSE_UNKNOWN
-from .link_server import LinkServer, SessionTarget
+from .link_server import LINK_TCP_PORT_FIRST, LINK_TCP_PORT_LAST, LinkServer, SessionTarget
+from .listen_ports import ports_to_try
 from .pairing import ANSWER_EXPIRED, PanelPairing
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,6 +61,8 @@ class PendingLink:
     self.number: Optional[str] = None
     self.key: Optional[bytes] = None
     self.failure: Optional[str] = None
+    # The panel connected to the Bridge, whether or not it then started pairing.
+    self.reached = False
     self.prompted = asyncio.Event()
     self.finished = asyncio.Event()
     self._tick_handle: Optional[asyncio.TimerHandle] = None
@@ -142,11 +145,15 @@ class LinkRuntime:
     self._log_at[key] = now
     return True
 
-  async def async_start(self) -> None:
+  async def async_start(self, fixed_port: int = 0) -> None:
+    """Listen on the first free port of the range, or only on the fixed one (listen_ports.py)."""
     try:
-      await self.server.async_start()
+      await self.server.async_start(ports=ports_to_try(fixed_port, LINK_TCP_PORT_FIRST, LINK_TCP_PORT_LAST))
     except OSError as err:
-      _LOGGER.error("HomeTiles link server could not start: %s", err)
+      if fixed_port:
+        _LOGGER.error("HomeTiles link server could not start on its fixed TCP port %s: %s", fixed_port, err)
+      else:
+        _LOGGER.error("HomeTiles link server could not start: %s", err)
 
   async def async_stop(self) -> None:
     for pending in list(self.pending.values()):
@@ -197,6 +204,7 @@ class LinkRuntime:
   def accept_pairing(self, device_id: str, base: str) -> Optional[str]:
     pending = self.pending.get(device_id)
     if pending is not None:
+      pending.reached = True
       return pending.ha_prefix if pending.base == base else None
     for entry in self._entries_for(device_id):
       values = _entry_values(entry)
