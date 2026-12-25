@@ -898,6 +898,31 @@ class SecondPipe:
         os.close(fd)
 
 
+class TileVideoStream:
+  """A Camera tile's place in a shared camera stream (tile_video.VideoSource)."""
+
+  def __init__(self, manager: CameraStreamManager, session: CameraStreamSession, linger: float) -> None:
+    self._manager = manager
+    self._linger = linger
+    self._broadcast, self._viewer = manager.join_broadcast(
+      session,
+      get_ffmpeg_manager(manager.hass).binary,
+      session.jpeg_quality or CAMERA_STREAM_JPEG_QUALITY,
+      CameraStreamDiagnostics(session.entity_id),
+    )
+
+  async def next(self) -> bytes | None:
+    """The newest picture not taken yet; None once the stream ended."""
+    while True:
+      item = await self._viewer.frames.get()
+      if item is _STREAM_RESTARTED:
+        continue
+      return item
+
+  def close(self) -> None:
+    self._manager.leave_broadcast(self._broadcast, self._viewer, self._linger)
+
+
 class CameraStreamManager:
   """Own HomeTiles camera sessions and their FFmpeg processes."""
 
@@ -1029,8 +1054,37 @@ class CameraStreamManager:
       viewer.offer(newest)
     return broadcast, viewer
 
+  async def async_tile_video(
+    self, entity_id: str, width: int, height: int, fps: int, fit: str, jpeg_quality: int, linger: float
+  ) -> TileVideoStream | None:
+    """A Camera tile's video (tile_video.py) from the camera's shared stream in
+    the tile's size; None for a camera without a stream."""
+    source: str | None = None
+    try:
+      async with asyncio.timeout(10):
+        source = await async_get_stream_source(self.hass, entity_id)
+    except Exception as err:  # noqa: BLE001 - a still-image camera can reject this
+      _LOGGER.debug("HomeTiles camera %s has no stream for a tile: %s", entity_id, err)
+    if not source:
+      return None
+    session = CameraStreamSession(
+      token="",
+      device_id="",
+      entity_id=entity_id,
+      source=source,
+      first_image=None,
+      width=width,
+      height=height,
+      fps=fps,
+      expires_at=float("inf"),
+      stop_event=asyncio.Event(),
+      fit=fit,
+      jpeg_quality=jpeg_quality,
+    )
+    return TileVideoStream(self, session, linger)
+
   def leave_broadcast(
-    self, broadcast: CameraStreamBroadcast, viewer: CameraStreamViewer
+    self, broadcast: CameraStreamBroadcast, viewer: CameraStreamViewer, linger: float | None = None
   ) -> None:
     """Remove a panel; after the last one the pipeline lingers, then stops."""
     viewer.close()
@@ -1039,7 +1093,8 @@ class CameraStreamManager:
     if broadcast.watched:
       return
     runner = broadcast.runner
-    linger = CAMERA_PIPELINE_LINGER_SECONDS
+    if linger is None:
+      linger = CAMERA_PIPELINE_LINGER_SECONDS
     if linger > 0 and self._broadcasts.get(broadcast.key) is broadcast:
       runner.linger(linger, lambda: self._end_linger(runner))
       return

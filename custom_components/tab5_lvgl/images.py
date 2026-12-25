@@ -8,7 +8,8 @@ or ``/original`` (its own size when smaller, else like fit) instead of
 filling w x h; ``/on-rrggbb``, the color the panel shows behind the picture
 (transparent parts and the bars of fit take it instead of black: a vacuum
 map on its tile's surface); and ``/<n>s``, a camera's still every n seconds
-(3..60) instead of every 10. While
+(3..60) instead of every 10, or ``/live``, the camera's video (tile_video.py),
+which each panel gets at its own pace and which is not retained. While
 at least one linked panel holds such a subscription and the Bridge serves
 that entity to it, this service loads the picture, cuts it to exactly w x h
 (centred, filling) and publishes it retained on that topic:
@@ -64,7 +65,7 @@ GRAPHIC_MAX_COLORS = 256
 _IMAGE_TOPIC = re.compile(
   r"(?P<prefix>.+)/(?P<domain>media_player|image|camera)/(?P<object_id>[a-z0-9_]+)/image/"
   r"(?P<w>[1-9][0-9]{1,3})x(?P<h>[1-9][0-9]{1,3})"
-  r"(?:/(?P<fit>fit|original))?(?:/on-(?P<on>[0-9a-f]{6}))?(?:/(?P<every>[1-9][0-9]?)s)?\Z"
+  r"(?:/(?P<fit>fit|original))?(?:/on-(?P<on>[0-9a-f]{6}))?(?:/(?:(?P<every>[1-9][0-9]?)s|(?P<live>live)))?\Z"
 )
 BLACK = (0, 0, 0)
 
@@ -76,6 +77,7 @@ class ImageTopic(NamedTuple):
   fit: str = FILL
   every: Optional[int] = None
   backdrop: Tuple[int, int, int] = BLACK
+  live: bool = False
 
 
 def parse_image_topic(topic: str) -> Optional[ImageTopic]:
@@ -89,9 +91,14 @@ def parse_image_topic(topic: str) -> Optional[ImageTopic]:
   every = int(match["every"]) if match["every"] else None
   if every is not None and not CAMERA_REFRESH_MIN_S <= every <= CAMERA_REFRESH_MAX_S:
     return None
+  live = match["live"] is not None
+  # Video has colours at half its size: even sides only.
+  if live and (match["domain"] != "camera" or width % 2 or height % 2):
+    return None
   on = match["on"]
   backdrop = (int(on[0:2], 16), int(on[2:4], 16), int(on[4:6], 16)) if on else BLACK
-  return ImageTopic(f"{match['domain']}.{match['object_id']}", width, height, match["fit"] or FILL, every, backdrop)
+  return ImageTopic(f"{match['domain']}.{match['object_id']}", width, height, match["fit"] or FILL, every, backdrop,
+                    live)
 
 
 def build_payload(key: str, width: int, height: int, jpeg: bytes) -> bytes:
@@ -189,12 +196,17 @@ class ImageService:
     render: Callable[[bytes, int, int, int, str], Awaitable[Optional[bytes]]],
     allowed: Callable[[Any, str], bool],
     track: Callable[[Iterable[str], Callable[[str], None]], Callable[[], None]],
+    video: Optional[Callable[[Any, str, ImageTopic], Any]] = None,
   ) -> None:
     self._broker = broker
     self._source = source
     self._render = render
     self._allowed = allowed
     self._track = track
+    # Starts a tile's video for one panel (tile_video.TileVideo); without it a
+    # "live" topic gets stills.
+    self._video = video
+    self._videos: Dict[Tuple[str, Any], Any] = {}
     self._untrack: Optional[Callable[[], None]] = None
     self._tracked: frozenset = frozenset()
     self._wants: Dict[str, Set[Any]] = {}
@@ -218,6 +230,9 @@ class ImageService:
       task.cancel()
     self._tasks.clear()
     self._refreshers.clear()
+    for video in self._videos.values():
+      video.stop()
+    self._videos.clear()
 
   def wanted(self) -> Dict[str, Set[Any]]:
     return {topic: set(sessions) for topic, sessions in self._wants.items()}
@@ -259,6 +274,10 @@ class ImageService:
     sessions = table.get(topic)
     if sessions is None:
       return
+    if table is self._wants:
+      video = self._videos.pop((topic, session), None)
+      if video is not None:
+        video.stop()
     sessions.discard(session)
     if sessions:
       return
@@ -314,6 +333,12 @@ class ImageService:
     return min([MAX_PICTURE_BYTES] + rooms)
 
   def _schedule(self, topic: str) -> None:
+    parsed = parse_image_topic(topic)
+    if self._video is not None and parsed is not None and parsed.live:
+      for session in self._wants.get(topic, ()):
+        if (topic, session) not in self._videos:
+          self._videos[(topic, session)] = self._video(session, topic, parsed)
+      return
     task = self._tasks.get(topic)
     if task is not None and not task.done():
       self._again.add(topic)
@@ -367,6 +392,8 @@ class ImageService:
       return
     if source.refresh > 0 and topic not in self._refreshers:
       every = float(parsed.every) if parsed.every else source.refresh
+      if parsed.live:
+        every = min(every, float(CAMERA_REFRESH_MIN_S))
       self._refreshers[topic] = asyncio.get_running_loop().create_task(self._refresh(topic, every))
     if source.key is not None and self._published.get(topic) == source.key:
       return

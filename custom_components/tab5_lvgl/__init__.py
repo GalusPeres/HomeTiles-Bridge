@@ -84,8 +84,10 @@ from . import link_mqtt as mqtt
 from .link_runtime import LinkRuntime
 from .advertise_host import CONF_ADVERTISE_HOST, advertised_host
 from .listen_ports import CONF_LINK_PORT, CONF_STREAM_PORT, fixed_port
-from .images import CAMERA_REFRESH_S, ImageService, content_key, render_jpeg
+from .images import CAMERA_REFRESH_S, ImageService, ImageTopic, build_payload, content_key, render_jpeg
+from .images import FILL as IMAGE_FILL
 from .images import Source as ImageSource
+from .tile_video import TILE_VIDEO_FPS, TILE_VIDEO_JPEG_QUALITY, TILE_VIDEO_LINGER_S, TileVideo
 from .camera_sources import (
   BRIDGE_DEVICE_ID,
   DATA_CAMERA_SOURCES,
@@ -846,7 +848,30 @@ def _create_image_service(hass: HomeAssistant, runtime: LinkRuntime) -> ImageSer
         return any(entity_id in getattr(bridge, name, []) for name in lists)
     return False
 
-  return ImageService(runtime.broker, source=source, render=render, allowed=allowed, track=track)
+  def video(session: Any, topic: str, parsed: ImageTopic) -> TileVideo:
+    """A Camera tile's live picture (tile_video.py)."""
+
+    async def join() -> Any:
+      manager = hass.data.get(DOMAIN, {}).get("camera_stream_manager")
+      if manager is None:
+        return None
+      return await manager.async_tile_video(
+        parsed.entity_id, parsed.width, parsed.height, TILE_VIDEO_FPS, "cover" if parsed.fit == IMAGE_FILL else "contain",
+        TILE_VIDEO_JPEG_QUALITY, TILE_VIDEO_LINGER_S,
+      )
+
+    async def still(budget: int) -> Optional[bytes]:
+      data = await camera_still(parsed.entity_id)
+      return await render(data, parsed.width, parsed.height, budget, parsed.fit, parsed.backdrop) if data else None
+
+    return TileVideo(
+      runtime.broker, session, topic,
+      name=f"{parsed.entity_id} {parsed.width}x{parsed.height}",
+      payload=lambda key, jpeg: build_payload(key, parsed.width, parsed.height, jpeg),
+      join=join, still=still,
+    )
+
+  return ImageService(runtime.broker, source=source, render=render, allowed=allowed, track=track, video=video)
 
 
 def _build_camera_sources(hass: HomeAssistant) -> SourceRegistry:
@@ -2719,6 +2744,10 @@ class Tab5Bridge:
           # searched only ("icon_sources", "any"); 9: the View select takes
           # the panel's "screensaver" target (#176).
           "entity_search": 9,
+          # A Camera tile may ask for its camera's video (tile_video.py). A
+          # flag of its own: panels up to v0.9.11 read one digit of the level
+          # above.
+          "tile_video": 1,
           # This Bridge sends name, unit and icon changes by itself
           # (_handle_state_event), so a panel that reads this flag needs no
           # refresh every minute, only after a reconnect or a lost message.

@@ -44,24 +44,27 @@ class Session:
 
 class TopicsAndKeysTest(unittest.TestCase):
     def test_picture_topics(self):
-        self.assertEqual(IMAGES.parse_image_topic(TOPIC), ("media_player.tv", 480, 480, "fill", None, (0, 0, 0)))
+        self.assertEqual(IMAGES.parse_image_topic(TOPIC), ("media_player.tv", 480, 480, "fill", None, (0, 0, 0), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/media_player/tv/image/1280x800"),
-                         ("media_player.tv", 1280, 800, "fill", None, (0, 0, 0)))
+                         ("media_player.tv", 1280, 800, "fill", None, (0, 0, 0), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/image/frame/image/1280x800"),
-                         ("image.frame", 1280, 800, "fill", None, (0, 0, 0)))
+                         ("image.frame", 1280, 800, "fill", None, (0, 0, 0), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/camera/door/image/800x480"),
-                         ("camera.door", 800, 480, "fill", None, (0, 0, 0)))
+                         ("camera.door", 800, 480, "fill", None, (0, 0, 0), False))
         # Options after the size: how the picture is placed, a camera's interval.
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/image/frame/image/1280x800/fit"),
-                         ("image.frame", 1280, 800, "fit", None, (0, 0, 0)))
+                         ("image.frame", 1280, 800, "fit", None, (0, 0, 0), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/camera/door/image/800x1280/original/5s"),
-                         ("camera.door", 800, 1280, "original", 5, (0, 0, 0)))
+                         ("camera.door", 800, 1280, "original", 5, (0, 0, 0), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/camera/door/image/800x480/3s"),
-                         ("camera.door", 800, 480, "fill", 3, (0, 0, 0)))
+                         ("camera.door", 800, 480, "fill", 3, (0, 0, 0), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/camera/door/image/800x480/60s").every, 60)
+        # A Camera tile's video.
+        self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/camera/door/image/416x304/fit/live"),
+                         ("camera.door", 416, 304, "fit", None, (0, 0, 0), True))
         # The color the panel shows behind the picture (a vacuum map's surface).
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/camera/robo_map/image/400x400/fit/on-1a2b3c/3s"),
-                         ("camera.robo_map", 400, 400, "fit", 3, (0x1a, 0x2b, 0x3c)))
+                         ("camera.robo_map", 400, 400, "fit", 3, (0x1a, 0x2b, 0x3c), False))
         self.assertEqual(IMAGES.parse_image_topic(f"{PREFIX}/image/robo_map/image/400x400/on-ffffff").backdrop,
                          (255, 255, 255))
         for bad in (f"{PREFIX}/image/m/image/400x400/on-FFFFFF", f"{PREFIX}/image/m/image/400x400/on-12345",
@@ -73,7 +76,9 @@ class TopicsAndKeysTest(unittest.TestCase):
                     f"{PREFIX}/media_player/tv/image/0480x480", f"{PREFIX}/camera/door/image/800x480/2s",
                     f"{PREFIX}/camera/door/image/800x480/61s", f"{PREFIX}/camera/door/image/800x480/fill",
                     f"{PREFIX}/camera/door/image/800x480/5s/fit", f"{PREFIX}/camera/door/image/800x480/05s",
-                    f"{PREFIX}/camera/door/image/800x480/fit/"):
+                    f"{PREFIX}/camera/door/image/800x480/fit/", f"{PREFIX}/image/frame/image/800x480/live",
+                    f"{PREFIX}/camera/door/image/801x480/live", f"{PREFIX}/camera/door/image/800x480/3s/live",
+                    f"{PREFIX}/camera/door/image/800x480/live/3s", f"{PREFIX}/camera/door/image/800x480/lives"):
             self.assertIsNone(IMAGES.parse_image_topic(bad), bad)
 
     def test_key_ignores_the_proxy_token_and_prefers_the_player_picture(self):
