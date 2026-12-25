@@ -628,6 +628,29 @@ class CameraStreamBroadcast:
           viewer.offer(jpeg)
     return frames
 
+  async def _async_read_second(
+    self,
+    output: CameraStreamBroadcast,
+    pipe: SecondPipe,
+    process: asyncio.subprocess.Process,
+  ) -> bool:
+    """Read the other view for as long as FFmpeg runs. False: it could not be
+    read; FFmpeg would wait for it and hold the shown view up, so it ends."""
+    try:
+      await output._async_read_frames(await pipe.async_reader())
+      # FFmpeg closes both outputs together, a moment before it is gone.
+      await asyncio.wait_for(process.wait(), timeout=5.0)
+      return True
+    except Exception as err:  # noqa: BLE001 - whatever it is, the shown view goes on
+      _LOGGER.warning(
+        "HomeTiles camera %s: the other view cannot be read (%r)",
+        self._session.entity_id,
+        err,
+      )
+      if process.returncode is None:
+        process.terminate()
+      return False
+
   async def _async_run(self) -> None:
     session = self._session
     connection = self._manager.tcp_connection
@@ -641,7 +664,8 @@ class CameraStreamBroadcast:
         lag_seconds: float | None = None
         shown, *second = self.outputs
         second_pipe: SecondPipe | None = None
-        second_reader: asyncio.Task[int] | None = None
+        second_reader: asyncio.Task[bool] | None = None
+        second_ok = True
         try:
           if second:
             second_pipe = SecondPipe()
@@ -669,7 +693,7 @@ class CameraStreamBroadcast:
           )
           if second_pipe:
             second_reader = self._manager.hass.async_create_task(
-              second[0]._async_read_frames(await second_pipe.async_reader()),
+              self._async_read_second(second[0], second_pipe, process),
               f"HomeTiles camera other view {session.entity_id}",
             )
           frames = await shown._async_read_frames(process.stdout)
@@ -692,16 +716,19 @@ class CameraStreamBroadcast:
             with suppress(asyncio.CancelledError):
               lag_seconds = await stderr_task
           if second_reader is not None:
-            second_reader.cancel()
-            with suppress(asyncio.CancelledError, Exception):
-              await second_reader
+            if second_reader.done():
+              second_ok = second_reader.result()
+            else:
+              second_reader.cancel()
+              with suppress(asyncio.CancelledError):
+                await second_reader
           if second_pipe is not None:
             second_pipe.close()
           self._process = None
 
         if self._stop.is_set():
           break
-        if lag_seconds is not None or not frames:
+        if lag_seconds is not None or not frames or not second_ok:
           self._drop_spare_output()
         reconnect_attempt = (
           0 if frames else min(reconnect_attempt + 1, 4)

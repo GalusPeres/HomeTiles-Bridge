@@ -18,6 +18,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import test_camera_stream_shared as shared
 from test_camera_stream_lag import ENTITY, ScriptedPipe
@@ -156,6 +157,24 @@ class ReadyTest(unittest.IsolatedAsyncioTestCase):
                 await self.close_panel("a", task)
                 await self.wait_for(lambda: self.processes[1].returncode is not None)
                 await self.wait_for(lambda: self.manager._broadcasts == {})
+
+    async def test_a_second_output_that_cannot_be_read_never_holds_the_shown_one_up(self):
+        async def broken(_pipe):
+            raise OSError("no such pipe")
+
+        with mock.patch.object(FakeSecondPipe, "async_reader", broken):
+            task = await self.open_panel("a")
+            await self.wait_for(lambda: self.processes)
+            self.processes[0].stdout.queue.put_nowait(jpeg(64))
+            # FFmpeg would block on it: ended, and started again without.
+            await self.wait_for(lambda: len(self.processes) == 2)
+        self.assertNotIn("-filter_complex", self.commands[1])
+        frame = jpeg(66)
+        self.processes[1].stdout.queue.put_nowait(frame)
+        await self.wait_for(lambda: self.frames("a")[-1:] == [frame])
+        await asyncio.sleep(0.1)
+        self.assertEqual(len(self.processes), 2)
+        await self.close_panel("a", task)
 
     async def test_an_older_panel_gets_the_stream_as_before(self):
         task = await self.open_panel("a", also=False)
