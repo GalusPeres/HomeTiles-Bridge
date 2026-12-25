@@ -1,4 +1,5 @@
-"""A video's pictures held to a size instead of all at one quality (user 2026-12-25).
+"""A video's pictures compressed by their content instead of all at one quality
+(user 2026-12-25).
 
 Calm pictures were coarser than they had to be, and those with much in them so
 large that they came late: 85 KB in a full screen, of which a P4 takes 20 a
@@ -33,17 +34,30 @@ def quality_jpeg(quality, size):
 
 
 def options(command):
-    """-q:v, -lmax, -maxrate, -bufsize of each output, in KB for the last."""
-    outputs, current = [], {}
-    for name, value in zip(command, command[1:]):
-        if name in ("-q:v", "-lmax", "-maxrate"):
-            current[name] = value
-        elif name == "-bufsize":
-            current[name] = int(value) / 8192
-        elif name == "-flush_packets":
-            outputs.append(current)
-            current = {}
+    """Each output's quality: a number, or (best, KB a picture, worst)."""
+    outputs = []
+    for part in " ".join(command).split("-c:v mjpeg")[1:]:
+        words = part.split()
+        given = {name: words[i + 1] for i, name in enumerate(words[:-1]) if name.startswith("-")}
+        if "-q:v" in given:
+            assert "-b:v" not in given
+            outputs.append(int(given["-q:v"]))
+            continue
+        assert given["-b:v"] == given["-maxrate"] and given["-bufsize"] == given["-rc_init_occupancy"]
+        assert given["-lmin"] == given["-qmin"] + "*QP2LAMBDA" and given["-lmax"] == given["-qmax"] + "*QP2LAMBDA"
+        assert int(given["-bufsize"]) == 1.5 * int(given["-b:v"]) / RATE
+        outputs.append((int(given["-qmin"]), int(given["-b:v"]) / RATE / 8192, int(given["-qmax"])))
     return outputs
+
+
+RATE = 50  # what FFmpeg says it takes the camera for
+SAID = [
+    b"[info] Input #0, rtsp, from 'rtsp://user:secret@192.0.2.1/live':",
+    b"[info]   Stream #0:0: Video: mjpeg, yuvj420p, 1920x1080, 7 fps, 7 tbr, 90k tbn",
+    b"[h264 @ 0x5] [warning] co located POCs unavailable",
+    b"[info] Output #0, image2pipe, to 'pipe:1':",
+    b"[info]   Stream #0:0: Video: mjpeg, yuvj420p(pc, progressive), 752x424 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 50 fps, 50 tbn",
+]
 
 
 class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
@@ -82,10 +96,8 @@ class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
         return options(command)
 
     async def test_what_each_panel_gets(self):
-        popup = {"-q:v": "8", "-lmax": "18*QP2LAMBDA", "-maxrate": "2000M", "-bufsize": 44}
-        full = {"-q:v": "9", "-lmax": "15*QP2LAMBDA", "-maxrate": "2000M", "-bufsize": 60}
-        software = {"-q:v": "11", "-lmax": "20*QP2LAMBDA", "-maxrate": "2000M", "-bufsize": 12}
-        plain = {"-q:v": "11"}
+        self.manager.note_frame_rate(ENTITY, RATE)
+        popup, full, software = (8, 40, 18), (9, 54, 20), (11, 12, 20)
         self.assertEqual(await self.command_of(POPUP, FULL), [popup, full])
         self.assertEqual(await self.command_of(FULL, POPUP), [full, popup])
         self.assertEqual(await self.command_of(POPUP), [popup])
@@ -93,10 +105,29 @@ class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.command_of(S3_POPUP, S3_FULL, fps=20, window=2), [software, software])
         self.assertEqual(await self.command_of(S3_FULL, S3_POPUP, fps=20, window=2), [software, software])
         # As before: a panel on a slower transport, an older one, one with its own quality.
-        self.assertEqual(await self.command_of(POPUP, FULL, window=2), [plain, plain])
-        self.assertEqual(await self.command_of(POPUP, FULL, chunk=8192), [plain, plain])
-        self.assertEqual(await self.command_of(POPUP, window=None, chunk=None), [plain])
-        self.assertEqual(await self.command_of(POPUP, FULL, quality=5), [{"-q:v": "5"}] * 2)
+        self.assertEqual(await self.command_of(POPUP, FULL, window=2), [11, 11])
+        self.assertEqual(await self.command_of(POPUP, FULL, chunk=8192), [11, 11])
+        self.assertEqual(await self.command_of(POPUP, window=None, chunk=None), [11])
+        self.assertEqual(await self.command_of(POPUP, FULL, quality=5), [5, 5])
+        # A rate it cannot be told by.
+        self.manager._frame_rates[ENTITY] = 90000.0
+        self.assertEqual(await self.command_of(POPUP, FULL), [11, 11])
+
+    async def test_the_rate_is_learned_from_the_first_stream(self):
+        task = await self.panel("a", POPUP, FULL)
+        await self.wait_for(lambda: self.processes)
+        self.assertEqual(options(self.commands[0]), [11, 11])
+        with self.assertLogs(self.module._LOGGER, "DEBUG") as logs:
+            for line in SAID:
+                self.processes[0].stderr.queue.put_nowait(line + b"\n")
+            await self.wait_for(lambda: self.manager.frame_rate(ENTITY))
+        self.assertEqual(self.manager.frame_rate(ENTITY), 50.0)
+        self.assertFalse(any("secret" in record.getMessage() for record in logs.records))
+        self.processes[0].stdout.queue.put_nowait(quality_jpeg(11, 20000))
+        await self.wait_for(lambda: self.frames("a"))
+        await self.close_panel("a", task)
+        await self.wait_for(lambda: self.manager._broadcasts == {})
+        self.assertEqual(await self.command_of(POPUP, FULL), [(8, 40, 18), (9, 54, 20)])
 
     async def test_panels_that_get_other_pictures_do_not_share_them(self):
         one = await self.panel("a", POPUP)
@@ -109,52 +140,18 @@ class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
         for device, task in (("a", one), ("b", two), ("c", three)):
             await self.close_panel(device, task)
 
-    async def fall_behind(self, process):
-        """FFmpeg's reports a second and more behind the clock."""
-        for at in range(1, 200):
-            if process.returncode is not None:
-                return
-            for line in (f"frame={at}", f"out_time_us={at * 1000}", "progress=continue"):
-                process.stderr.queue.put_nowait(line.encode() + b"\n")
-            await asyncio.sleep(0.01)
-
-    async def test_a_host_that_is_too_slow_for_it_gets_one_quality(self):
-        self.module.CAMERA_STREAM_MAX_LAG_SECONDS = 0.05
-        for opening in (1, 2):
-            self.processes.clear()
-            self.commands.clear()
-            task = await self.panel("a", POPUP, FULL)
-            await self.wait_for(lambda: self.processes)
-            self.assertEqual([len(o) for o in options(self.commands[0])], [4, 4])
-            self.processes[0].stdout.queue.put_nowait(quality_jpeg(8, 20000))
-            await self.wait_for(lambda: self.frames("a"))
-            await self.fall_behind(self.processes[0])
-            await self.wait_for(lambda: len(self.processes) == 2)
-            # The other view stays ready.
-            self.assertEqual(options(self.commands[1]), [{"-q:v": "11"}] * 2)
-            if opening == 1:
-                # Still too slow: then without it, as before.
-                self.processes[1].stdout.queue.put_nowait(quality_jpeg(11, 20000))
-                await asyncio.sleep(0.02)
-                await self.fall_behind(self.processes[1])
-                await self.wait_for(lambda: len(self.processes) == 3)
-                self.assertEqual(options(self.commands[2]), [{"-q:v": "11"}])
-            await self.close_panel("a", task)
-            await self.wait_for(lambda: self.manager._broadcasts == {})
-        # Twice is enough: from the start from now on.
-        self.assertEqual(await self.command_of(POPUP, FULL), [{"-q:v": "11"}] * 2)
-
-    async def test_a_source_without_a_rate_gets_one_quality(self):
+    async def test_a_wrong_rate_ends_it_for_this_camera(self):
         # In either view, though only the shown one is looked at.
         for shown in (True, False):
-            self.manager._held_lags.clear()
+            self.manager._frame_rates.clear()
+            self.manager.note_frame_rate(ENTITY, RATE)
             self.processes.clear()
             self.commands.clear()
             FakeSecondPipe.made = []
             task = await self.panel("a", POPUP, FULL)
             await self.wait_for(lambda: self.processes and FakeSecondPipe.made)
             queue = (self.processes[0].stdout if shown else FakeSecondPipe.made[0].pipe).queue
-            worst = 18 if shown else 15
+            worst = 18 if shown else 20
             self.processes[0].stdout.queue.put_nowait(quality_jpeg(8, 20000))
             # Much in the picture, and calm ones in between: that is what it is for.
             for _ in range(40):
@@ -168,68 +165,94 @@ class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
             for _ in range(30):
                 queue.put_nowait(quality_jpeg(worst, 9000))
             await self.wait_for(lambda: len(self.processes) == 2)
-            self.assertEqual(options(self.commands[1]), [{"-q:v": "11"}] * 2)
+            self.assertEqual(options(self.commands[1]), [11, 11])
             await self.close_panel("a", task)
             await self.wait_for(lambda: self.manager._broadcasts == {})
-            self.assertEqual(await self.command_of(POPUP), [{"-q:v": "11"}])
+            # Whatever FFmpeg says next time.
+            self.manager.note_frame_rate(ENTITY, 25.0)
+            self.assertEqual(await self.command_of(POPUP), [11])
 
     async def test_a_camera_that_is_away_is_no_reason_for_good(self):
+        self.manager.note_frame_rate(ENTITY, RATE)
         task = await self.panel("a", POPUP)
         await self.wait_for(lambda: self.processes)
         self.processes[0].terminate()
         await self.wait_for(lambda: len(self.processes) == 2)
-        self.assertEqual(options(self.commands[1]), [{"-q:v": "11"}])
+        self.assertEqual(options(self.commands[1]), [11])
         await self.close_panel("a", task)
         await self.wait_for(lambda: self.manager._broadcasts == {})
-        self.assertEqual((await self.command_of(POPUP))[0]["-q:v"], "8")
+        self.assertEqual(await self.command_of(POPUP), [(8, 40, 18)])
 
 
 @unittest.skipUnless(shutil.which("ffmpeg"), "no ffmpeg")
 class RealFfmpegTest(unittest.TestCase):
-    def pictures(self, source, module, seconds=2, **view):
+    """What FFmpeg says and does with it, for cameras that name their rate and not."""
+
+    def setUp(self):
+        self.module = load_camera_stream_module()
+
+    def run_view(self, source, rate, blind=False, seconds=None, **view):
         session = types.SimpleNamespace(
-            source=source, fps=30, rotate=0, window=4, chunk_bytes=32768, jpeg_quality=None,
+            source=str(source), entity_id=ENTITY, fps=30, rotate=0, window=4, chunk_bytes=32768, jpeg_quality=None,
             **{"width": 752, "height": 424, "view": "popup", "fit": "cover", **view})
-        command = module.CameraStreamConnection._ffmpeg_command("ffmpeg", session, 11)
-        command[command.index("pipe:1"):command.index("pipe:1")] = ["-t", str(seconds)]
+        command = self.module.CameraStreamConnection._ffmpeg_command("ffmpeg", session, 11, rate=rate)
+        at = command.index("-i")
+        if blind:  # as for a camera (rtsp)
+            command[at:at] = ["-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0"]
+        if seconds:
+            command[at:at] = ["-f", "lavfi", "-t", str(seconds)]
         ran = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
         self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
-        return [(module.jpeg_quality_of(jpeg), len(jpeg)) for jpeg in module.JpegFrameParser().feed(ran.stdout)]
+        pictures = [(self.module.jpeg_quality_of(jpeg), len(jpeg))
+                    for jpeg in self.module.JpegFrameParser().feed(ran.stdout)]
+        return pictures, asyncio.run(self.learned(ran.stderr))
 
-    def test_calm_pictures_are_better_and_none_is_too_large(self):
-        module = load_camera_stream_module()
+    async def learned(self, said):
+        """The rate the Bridge takes from it, through its own reader."""
+        rates = {}
+        connection = self.module.CameraStreamConnection.__new__(self.module.CameraStreamConnection)
+        connection._manager = types.SimpleNamespace(note_frame_rate=rates.__setitem__)
+        reader = asyncio.StreamReader()
+        reader.feed_data(said)
+        reader.feed_eof()
+        await connection._async_log_ffmpeg_stderr(
+            types.SimpleNamespace(entity_id=ENTITY), types.SimpleNamespace(stderr=reader), False, watch_lag=False)
+        return rates.get(ENTITY)
+
+    def test_calm_pictures_are_better_and_busy_ones_small_enough(self):
         with tempfile.TemporaryDirectory() as folder:
             made = {}
-            for name, picture in (("calm", "smptehdbars=s=1280x720:r=25"),
-                                  ("busy", "testsrc2=s=1280x720:r=25,noise=alls=60:allf=t")):
-                made[name] = str(Path(folder) / f"{name}.mp4")
-                subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", picture, "-t", "2", "-c:v", "libx264",
-                                "-preset", "ultrafast", "-crf", "10", "-pix_fmt", "yuv420p", made[name]], check=True)
-            calm = self.pictures(made["calm"], module)
-            self.assertGreaterEqual(len(calm), 48)
-            self.assertEqual({quality for quality, _ in calm}, {8})
-            busy = self.pictures(made["busy"], module)
-            self.assertGreaterEqual(len(busy), 48)
-            self.assertTrue(all(8 < quality <= 18 for quality, _ in busy), busy[:5])
-            fits = [size <= 44 * 1024 for quality, size in busy if quality < 18]
-            self.assertTrue(all(fits))
-            full = self.pictures(made["busy"], module, width=800, height=1280, view="full", fit="contain")
-            self.assertTrue(all(9 < quality <= 15 for quality, _ in full), full[:5])
+            for name, picture in (("calm", "smptehdbars=s=1280x720:r=20"),
+                                  ("busy", "testsrc2=s=1280x720:r=20,noise=alls=17:allf=t")):
+                made[name] = Path(folder) / f"{name}.ts"
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", picture, "-t", "4", "-c:v", "libx264",
+                                "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", "-f", "mpegts", str(made[name])],
+                               check=True)
+            for blind in (False, True):
+                with self.subTest(blind=blind):
+                    plain, rate = self.run_view(made["busy"], None, blind)
+                    self.assertTrue(rate and 10 <= rate <= 100, rate)
+                    self.assertEqual({quality for quality, _ in plain}, {11})
+                    calm, again = self.run_view(made["calm"], rate, blind)
+                    self.assertEqual(again, rate)
+                    self.assertGreaterEqual(len(calm), 70)
+                    self.assertEqual({quality for quality, _ in calm[2:]}, {8})
+                    busy, _ = self.run_view(made["busy"], rate, blind, width=1280, height=720)
+                    late = [size for _, size in busy[20:]]
+                    before = sum(size for _, size in self.run_view(made["busy"], None, blind, width=1280, height=720)[0]) / len(busy)
+                    self.assertGreater(before, 50 * 1024)
+                    self.assertLess(sum(late) / len(late), 44 * 1024, busy[-5:])
+                    self.assertGreater(sum(late) / len(late), 28 * 1024, busy[-5:])
 
     def test_a_source_of_very_many_pictures_a_second_shows_as_expected(self):
-        module = load_camera_stream_module()
         source = "testsrc2=s=64x36:r=90000"
-        session = types.SimpleNamespace(source=source, fps=30, width=752, height=424, view="popup", rotate=0, fit="cover",
-                                        window=4, chunk_bytes=32768, jpeg_quality=None)
-        command = module.CameraStreamConnection._ffmpeg_command("ffmpeg", session, 11)
-        at = command.index("-i")
-        command[at:at] = ["-f", "lavfi", "-t", "0.6"]
-        ran = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True)
-        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
-        found = [(module.jpeg_quality_of(jpeg), len(jpeg)) for jpeg in module.JpegFrameParser().feed(ran.stdout)]
+        # Never told by it (more bits a second than FFmpeg takes) ...
+        found, rate = self.run_view(source, 90000.0, seconds=0.3)
+        self.assertEqual((rate, {quality for quality, _ in found}), (90000.0, {11}))
+        # ... and with a wrong one the sign the Bridge goes by (_watch_rate).
+        found, _ = self.run_view(source, 50.0, seconds=0.6)
         self.assertGreater(len(found), 12)
-        # The sign the Bridge goes by (_watch_rate).
-        self.assertTrue(all(quality == 18 and size < 22 * 1024 for quality, size in found[-5:]), found)
+        self.assertTrue(all(quality >= 18 and size < 20 * 1024 for quality, size in found[-5:]), found)
 
 
 if __name__ == "__main__":

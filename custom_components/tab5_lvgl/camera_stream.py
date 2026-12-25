@@ -9,6 +9,7 @@ from contextlib import suppress
 from dataclasses import dataclass, field, replace
 import logging
 import os
+import re
 import secrets
 import socket
 import struct
@@ -117,7 +118,8 @@ CAMERA_JPEG_QUALITY_MAX: Final = 31
 
 class HeldPictures(NamedTuple):
   """A video's pictures, compressed by what is in them (held_pictures): each at
-  `quality`, one that would be larger than `max_bytes` more, up to `worst`."""
+  `quality`, and more, down to `worst`, where they would be larger than
+  `max_bytes` on average."""
 
   quality: int
   max_bytes: int
@@ -125,27 +127,28 @@ class HeldPictures(NamedTuple):
 
 
 # One quality for all made calm pictures coarser than they had to be and those
-# with much in them so large that they came late (measured with FFmpeg 8.1, calm
-# and moving, KB: 752x424 15 and 38, 1280x720 31 and 85). A P4 on its fast
-# transport (four chunks of 32 KB) takes about 15 Mbit/s, 62 KB at 30 pictures a
-# second. A full screen is compressed again for each step (3 ms here), so it
-# goes no further than `worst`.
-CAMERA_HELD_POPUP: Final = HeldPictures(8, 44 * 1024, 18)
-CAMERA_HELD_FULL: Final = HeldPictures(9, 60 * 1024, 15)
-# The ESP32-S3 decodes in software: 16 pictures a second at 8 KB, 12 at 14 KB.
-# Below 12 KB a moving picture gets visibly blocky.
+# with much in them so large that they came late. Measured with FFmpeg 8.1, a
+# calm and a moving scene in KB, all at 11: 752x424 15 and 38, 1280x720 31 and
+# 85. A P4 shows 30 pictures a second up to about 55 KB each, 25 at 70 KB and 19
+# at 84 KB (user log 2026-12-25).
+CAMERA_HELD_POPUP: Final = HeldPictures(8, 40 * 1024, 18)
+CAMERA_HELD_FULL: Final = HeldPictures(9, 54 * 1024, 20)
+# The ESP32-S3 decodes in software: 15 pictures a second at 8 KB, 12 at 12 KB.
+# Below that a moving picture gets visibly blocky.
 CAMERA_HELD_SOFTWARE: Final = HeldPictures(11, 12 * 1024, 20)
-# FFmpeg holds a picture to its rate buffer (-bufsize), which it fills by
-# -maxrate / its idea of the frame rate: with the highest rate it takes it is
-# full again for every picture, whatever that idea is.
-CAMERA_HELD_MAXRATE: Final = "2000M"
-# Unless it is a very wrong one (a source without a rate: 90000 a second). Then
-# every picture comes out at `worst` though it is small; so many in a row are no
-# coincidence.
+# FFmpeg's own rate control does it, with every picture compressed once as
+# before: 3.0 instead of 2.4 ms for a full screen here. (v0.9.12b3 had every
+# picture that was too large compressed again and again, up to 31 ms; a
+# Home Assistant in a VM fell behind.) It counts in pictures but is told bits a second,
+# by the frame rate it believes the source to have. For a camera that says none
+# this is a guess, 25 or 50 or 90000, which differs by version, so the Bridge
+# learns it from what FFmpeg reports about its output; a camera's first stream
+# runs at one quality as before. The most it takes a second:
+CAMERA_HELD_MAX_BITS: Final = 2_000_000_000
+# So many pictures in a row at `worst` though they are small: the rate was wrong.
 CAMERA_HELD_WRONG_RATE_FRAMES: Final = 30
-# A camera whose stream fell behind this often with held pictures gets them at
-# one quality from the start: this host is too slow for the rest.
-CAMERA_HELD_MAX_LAGS: Final = 2
+# "Stream #0:0: Video: mjpeg, ..., q=2-31, 200 kb/s, 25 fps, 25 tbn"
+CAMERA_OUTPUT_RATE: Final = re.compile(r"Stream #\d+:\d+.*Video: mjpeg.*?[ ,]([\d.]+)(k?) fps\b")
 CAMERA_SESSION_TTL_SECONDS: Final = 30.0
 CAMERA_IMAGE_FAILURE_LIMIT: Final = 10
 # After a popup stream the camera's panel ended: the "stopped" notice follows
@@ -596,8 +599,11 @@ class CameraStreamBroadcast:
     self._session = session
     self._ffmpeg_binary = ffmpeg_binary
     self._jpeg_quality = jpeg_quality
-    # Off: every picture at one quality (_let_pictures_go).
-    self._held = manager.holds_pictures(session.entity_id)
+    # The frame rate the running FFmpeg was told its picture sizes by; None:
+    # every picture at one quality.
+    self._rate: float | None = None
+    # FFmpeg gave no picture that way (an option it does not know?).
+    self._one_quality = False
     self._worst_in_a_row = 0
     self.viewers: list[CameraStreamViewer] = []
     self._stop = asyncio.Event()
@@ -656,24 +662,11 @@ class CameraStreamBroadcast:
       self._session.entity_id,
     )
 
-  def _let_pictures_go(self, reason: str) -> bool:
-    """One quality for every picture from the next FFmpeg on, as before
-    v0.9.12b3. False: it was that way already."""
-    if not self._held or not any(held_pictures(o._session) for o in self.outputs):
-      return False
-    self._held = False
-    _LOGGER.info(
-      "HomeTiles camera %s: pictures at one quality from here on (%s)",
-      self._session.entity_id,
-      reason,
-    )
-    return True
-
   def _watch_rate(self, jpeg: bytes) -> None:
-    """FFmpeg took the source for one of very many pictures a second and gives
-    each hardly any room: again without that."""
+    """FFmpeg takes the source for one of far more pictures a second than it was
+    told by and gives each hardly any room: again without that."""
     runner = self.runner
-    held = held_pictures(self._session) if runner._held else None
+    held = held_pictures(self._session) if runner._rate else None
     if held is None:
       return
     if len(jpeg) >= held.max_bytes // 2 or (jpeg_quality_of(jpeg) or 0) < held.worst:
@@ -682,8 +675,8 @@ class CameraStreamBroadcast:
     self._worst_in_a_row += 1
     if self._worst_in_a_row < CAMERA_HELD_WRONG_RATE_FRAMES:
       return
-    self._manager.never_hold_pictures(self._session.entity_id)
-    runner._let_pictures_go("its frame rate is not known")
+    self._worst_in_a_row = 0
+    self._manager.note_frame_rate(self._session.entity_id, None)
     if runner._process is not None and runner._process.returncode is None:
       runner._process.terminate()
 
@@ -758,6 +751,7 @@ class CameraStreamBroadcast:
         frames = 0
         lag_seconds: float | None = None
         shown, *second = self.outputs
+        self._rate = None if self._one_quality else self._manager.frame_rate(session.entity_id)
         second_pipe: SecondPipe | None = None
         second_reader: asyncio.Task[bool] | None = None
         second_ok = True
@@ -771,7 +765,7 @@ class CameraStreamBroadcast:
               self._jpeg_quality,
               second[0]._session if second else None,
               second_pipe.url if second_pipe else None,
-              held=self._held,
+              rate=self._rate,
             ),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
@@ -824,13 +818,8 @@ class CameraStreamBroadcast:
 
         if self._stop.is_set():
           break
-        if lag_seconds is not None and self._let_pictures_go("this host fell behind"):
-          # The other view stays the first time: compressing pictures again is
-          # what this host may be too slow for.
-          self._manager.note_held_lag(session.entity_id)
-        elif lag_seconds is not None or not frames or not second_ok:
-          if not frames:
-            self._let_pictures_go("FFmpeg gave none")
+        if lag_seconds is not None or not frames or not second_ok:
+          self._one_quality = self._one_quality or not frames
           self._drop_spare_output()
         reconnect_attempt = (
           0 if frames else min(reconnect_attempt + 1, 4)
@@ -936,22 +925,29 @@ class CameraStreamManager:
     # Running direct streams shared by every panel with the same camera,
     # size, rate and JPEG quality.
     self._broadcasts: dict[tuple[Any, ...], CameraStreamBroadcast] = {}
-    # How often a camera's stream with held pictures fell behind.
-    self._held_lags: dict[str, int] = {}
+    # What FFmpeg takes each camera's frame rate for (CAMERA_HELD_MAX_BITS);
+    # None: it cannot be told by it.
+    self._frame_rates: dict[str, float | None] = {}
 
   @property
   def tcp_connection(self) -> CameraStreamConnection:
     return self._tcp_connection
 
-  def holds_pictures(self, entity_id: str) -> bool:
-    """Whether this camera's pictures are held to a size (held_pictures)."""
-    return self._held_lags.get(entity_id, 0) < CAMERA_HELD_MAX_LAGS
+  def frame_rate(self, entity_id: str) -> float | None:
+    """The rate FFmpeg believes this camera has, None while it is not known."""
+    return self._frame_rates.get(entity_id)
 
-  def note_held_lag(self, entity_id: str) -> None:
-    self._held_lags[entity_id] = self._held_lags.get(entity_id, 0) + 1
-
-  def never_hold_pictures(self, entity_id: str) -> None:
-    self._held_lags[entity_id] = CAMERA_HELD_MAX_LAGS
+  def note_frame_rate(self, entity_id: str, rate: float | None) -> None:
+    """What FFmpeg said about its output; None: told by it, it went wrong."""
+    known = self._frame_rates.get(entity_id, 0.0)
+    if known is None or known == rate:
+      return
+    self._frame_rates[entity_id] = rate
+    _LOGGER.info(
+      "HomeTiles camera %s: pictures by their content %s",
+      entity_id,
+      f"from the next start on ({rate:g} FPS)" if rate else "off, its frame rate is not known",
+    )
 
   @staticmethod
   def _broadcast_key(session: CameraStreamSession, jpeg_quality: int) -> tuple[Any, ...]:
@@ -2033,6 +2029,7 @@ class CameraStreamConnection:
       CameraStreamLagGuard(CAMERA_STREAM_MAX_LAG_SECONDS) if watch_lag else None
     )
     report: dict[str, str] = {}
+    outputs = False
     while line := await process.stderr.readline():
       message = line.decode(errors="replace").strip()
       if not message:
@@ -2062,6 +2059,13 @@ class CameraStreamConnection:
           session.entity_id,
           message,
         )
+      elif "[info]" in message:
+        # Its name for the camera is in there, with the password.
+        outputs = outputs or "Output #" in message
+        if outputs and (found := CAMERA_OUTPUT_RATE.search(message)):
+          self._manager.note_frame_rate(
+            session.entity_id, float(found[1]) * (1000 if found[2] else 1)
+          )
       else:
         _LOGGER.debug(
           "HomeTiles camera FFmpeg warning (%s)",
@@ -2076,17 +2080,18 @@ class CameraStreamConnection:
     jpeg_quality: int,
     other: CameraStreamSession | None = None,
     other_url: str | None = None,
-    held: bool = True,
+    rate: float | None = None,
   ) -> list[str]:
     """Build the FFmpeg command that turns the camera into JPEG frames.
 
     With `other`, a direct stream's other view, its frames go to `other_url`
     beside the ones on stdout: the camera is received, decoded and thinned
-    once, only scaling and encoding run twice. `held`: pictures held to a size
-    where the view has one (held_pictures), else all at `jpeg_quality`.
+    once, only scaling and encoding run twice. `rate`: what FFmpeg takes the
+    camera's frame rate for; with it pictures are compressed by their content
+    where the view has that (held_pictures), else all at `jpeg_quality`.
     """
-    command = [ffmpeg_binary, "-hide_banner", "-loglevel", "warning"]
     image_mode = session.source is None
+    command = [ffmpeg_binary, "-hide_banner", "-loglevel", "warning" if image_mode else "level+info"]
     if image_mode:
       command.extend([
         # image2pipe otherwise probes roughly twelve JPEGs before producing
@@ -2102,7 +2107,7 @@ class CameraStreamConnection:
       assert session.source is not None
       # Progress reports on stderr let the lag guard see whether FFmpeg
       # keeps up with the live stream.
-      command.extend(["-progress", "pipe:2"])
+      command.extend(["-nostats", "-progress", "pipe:2"])
       if session.source.lower().startswith("rtsp"):
         # No "-flags low_delay": it forces a single decoding thread.
         command.extend([
@@ -2130,17 +2135,22 @@ class CameraStreamConnection:
       scale_flags = ":flags=area"
 
     def quality(view: CameraStreamSession) -> list[str]:
-      pictures = held_pictures(view) if held else None
-      if pictures is None:
+      pictures = held_pictures(view)
+      bits = int(pictures.max_bytes * 8 * rate) if pictures and rate else 0
+      if not 0 < bits <= CAMERA_HELD_MAX_BITS:
         return ["-q:v", str(jpeg_quality)]
-      # One that is too large for the buffer is compressed again, a step more.
+      # One picture may be half as large again; the next ones make up for it.
+      room = str(pictures.max_bytes * 12)
       return [
-        "-q:v", str(pictures.quality),
+        "-b:v", str(bits),
+        "-maxrate", str(bits),
+        "-bufsize", room,
+        "-rc_init_occupancy", room,
+        "-qmin", str(pictures.quality),
+        "-qmax", str(pictures.worst),
+        # What the encoder itself goes by.
+        "-lmin", f"{pictures.quality}*QP2LAMBDA",
         "-lmax", f"{pictures.worst}*QP2LAMBDA",
-        "-maxrate", CAMERA_HELD_MAXRATE,
-        "-bufsize", str(pictures.max_bytes * 8),
-        # Full for the first picture too.
-        "-rc_init_occupancy", str(pictures.max_bytes * 8),
       ]
 
     def output(url: str, view: CameraStreamSession) -> list[str]:
@@ -2293,8 +2303,8 @@ class CameraStreamConnection:
         session.fps,
         getattr(session, "chunk_bytes", CAMERA_STREAM_CHUNK_BYTES),
         getattr(session, "window", 1),
-        jpeg_quality if held is None or not self._manager.holds_pictures(session.entity_id)
-        else f"{held.quality}, at most {held.max_bytes // 1024} KB",
+        jpeg_quality if held is None or not self._manager.frame_rate(session.entity_id)
+        else f"{held.quality} to {held.worst}, about {held.max_bytes // 1024} KB at most",
       )
       await self._async_send_control(
         writer,
