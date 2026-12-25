@@ -161,17 +161,19 @@ class SharedStreamTest(unittest.IsolatedAsyncioTestCase):
     async def test_a_panel_opened_later_joins_the_running_pipeline(self):
         a = await self.open_panel("a")
         await self.wait_for(lambda: self.processes)
-        self.processes[0].stdout.queue.put_nowait(jpeg(64))
+        earlier = jpeg(64)
+        self.processes[0].stdout.queue.put_nowait(earlier)
         await self.wait_for(lambda: self.frames("a"))
         with self.assertLogs(self.module._LOGGER, "INFO") as logs:
             b = await self.open_panel("b")
-            await asyncio.sleep(0.05)
+            # The frame that is there at once, not the camera's next one.
+            await self.wait_for(lambda: self.frames("b"))
         self.assertTrue(any("joins the running stream (2 panels)" in r.getMessage()
                             for r in logs.records))
         later = jpeg(70)
         self.processes[0].stdout.queue.put_nowait(later)
-        await self.wait_for(lambda: self.frames("b"))
-        self.assertEqual(self.frames("b"), [later])
+        await self.wait_for(lambda: len(self.frames("b")) == 2)
+        self.assertEqual(self.frames("b"), [earlier, later])
         self.assertEqual(len(self.processes), 1)
         for device, task in (("a", a), ("b", b)):
             await self.manager.async_stop_device(device)

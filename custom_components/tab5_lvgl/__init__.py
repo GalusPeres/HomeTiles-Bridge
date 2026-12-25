@@ -6073,6 +6073,7 @@ class Tab5Bridge:
         parsed.get("chunk"),
         parsed.get("quality"),
         parsed.get("box"),
+        parsed.get("also"),
       )
 
       async def _async_notify_panel_end(stopped_entity: str = entity_id) -> None:

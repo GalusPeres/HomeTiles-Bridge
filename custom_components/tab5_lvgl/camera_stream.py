@@ -6,8 +6,9 @@ import asyncio
 from io import BytesIO
 from collections import deque
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import logging
+import os
 import secrets
 import socket
 import struct
@@ -67,6 +68,9 @@ CAMERA_STREAM_MAX_WINDOW: Final = 4
 # camera again) joins a running FFmpeg instead of waiting for a new one and
 # the camera's first frame (about a second).
 CAMERA_PIPELINE_LINGER_SECONDS: Final = 30.0
+# A panel that joins a running pipeline gets its newest frame at once, unless
+# the source paused for longer than this.
+CAMERA_JOIN_FRAME_MAX_AGE_SECONDS: Final = 0.5
 # Clockwise turn -> FFmpeg filters (transpose=1 is 90 clockwise).
 CAMERA_TURN_FILTERS: Final = {
   0: (),
@@ -227,6 +231,22 @@ class CameraStreamLagGuard:
     return lag > self._max_lag
 
 
+@dataclass(frozen=True, slots=True)
+class OtherView:
+  """The view a tap on the panel's video leads to: popup or full screen.
+
+  A direct stream's FFmpeg delivers its frames beside the shown ones, so the
+  tap finds them running. Until v0.9.12b2 it started a second FFmpeg, and the
+  panel stayed black for the second or two until the camera's next key frame.
+  """
+
+  width: int
+  height: int
+  view: str
+  rotate: int
+  fit: str
+
+
 @dataclass(slots=True)
 class CameraStreamSession:
   """A single-use stream session created through MQTT."""
@@ -262,6 +282,8 @@ class CameraStreamSession:
   chunk_bytes: int = CAMERA_STREAM_CHUNK_BYTES
   # The panel's JPEG quality (FFmpeg -q:v), None for the Bridge's own.
   jpeg_quality: int | None = None
+  # The panel's other view of this camera, a tap away.
+  also: OtherView | None = None
   # A camera with a history (rain_radar.py): the frame its panel picked is
   # shown instead of the camera's own until the panel picks "now" again.
   has_history: bool = False
@@ -270,6 +292,43 @@ class CameraStreamSession:
   # frame is written twice to show at once (measured: 4 ms instead of up to
   # CAMERA_STILL_REPEAT_SECONDS).
   flush_next_frame: bool = False
+
+
+def _view_filters(session: Any, scale_flags: str) -> str:
+  """FFmpeg's filters from the camera's frame to the one a view shows."""
+  video_filters: list[str] = []
+  width, height = upright_size(session)
+  if getattr(session, "fit", "cover") == "inside":
+    # The whole picture, as large as it fits, without bars.
+    video_filters.append(
+      f"scale={width}:{height}:"
+      "force_original_aspect_ratio=decrease:force_divisible_by=2:"
+      f"out_color_matrix=bt601:out_range=full{scale_flags}"
+    )
+  elif getattr(session, "fit", "cover") == "contain":
+    # The whole picture, black bars where its shape differs.
+    video_filters.extend([
+      (
+        f"scale={width}:{height}:"
+        "force_original_aspect_ratio=decrease:force_divisible_by=2:"
+        f"out_color_matrix=bt601:out_range=full{scale_flags}"
+      ),
+      f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black",
+    ])
+  else:
+    video_filters.extend([
+      (
+        f"scale={width}:{height}:"
+        "force_original_aspect_ratio=increase:"
+        f"out_color_matrix=bt601:out_range=full{scale_flags}"
+      ),
+      f"crop={width}:{height}",
+    ])
+  if getattr(session, "view", "popup") == "full":
+    # Into the panel's own orientation: no turn on the panel at all.
+    video_filters.extend(CAMERA_TURN_FILTERS[session.rotate])
+  video_filters.append("setsar=1")
+  return ",".join(video_filters)
 
 
 def upright_size(session: Any) -> tuple[int, int]:
@@ -481,6 +540,12 @@ class CameraStreamBroadcast:
     self._stop = asyncio.Event()
     self._process: asyncio.subprocess.Process | None = None
     self.task: asyncio.Task[None] | None = None
+    # The other view's frames come out of the same FFmpeg (OtherView): of the
+    # two only the runner has a task and a process, and `outputs` names both.
+    self.runner: CameraStreamBroadcast = self
+    self.outputs: list[CameraStreamBroadcast] = [self]
+    # The newest frame and when it came, for a panel that joins.
+    self._newest: tuple[bytes, float] | None = None
     # The stop after the last panel left (CAMERA_PIPELINE_LINGER_SECONDS).
     self._linger: asyncio.TimerHandle | None = None
 
@@ -489,6 +554,44 @@ class CameraStreamBroadcast:
     if self._linger is not None:
       self._linger.cancel()
       self._linger = None
+
+  @property
+  def lingering(self) -> bool:
+    return self._linger is not None
+
+  @property
+  def watched(self) -> bool:
+    """A panel shows this stream or the one from the same FFmpeg."""
+    return any(output.viewers for output in self.runner.outputs)
+
+  def newest_frame(self) -> bytes | None:
+    """The newest frame, unless the source has paused since."""
+    if self._newest is None:
+      return None
+    jpeg, came_at = self._newest
+    if time.monotonic() - came_at > CAMERA_JOIN_FRAME_MAX_AGE_SECONDS:
+      return None
+    return jpeg
+
+  def deliver_too(self, other: CameraStreamBroadcast) -> None:
+    """Deliver the other view's frames as well, before start()."""
+    other.runner = self
+    self.outputs.append(other)
+
+  def _drop_spare_output(self) -> None:
+    """Too much for this host, or it cannot start this way: only the view that
+    is shown, as before v0.9.12b2. Two that are shown both stay."""
+    if len(self.outputs) < 2:
+      return
+    spare = next((o for o in reversed(self.outputs) if not o.viewers), None)
+    if spare is None:
+      return
+    self.outputs.remove(spare)
+    self._manager.forget_broadcast(spare)
+    _LOGGER.info(
+      "HomeTiles camera %s goes on without its other view kept ready",
+      self._session.entity_id,
+    )
 
   def linger(self, seconds: float, expired: Callable[[], None]) -> None:
     """Keep running without panels for `seconds`, then call `expired`."""
@@ -509,19 +612,17 @@ class CameraStreamBroadcast:
     if process is not None and process.returncode is None:
       process.terminate()
 
-  async def _async_read_frames(
-    self, process: asyncio.subprocess.Process
-  ) -> int:
+  async def _async_read_frames(self, stdout: Any) -> int:
     """Hand every complete JPEG to all current viewers."""
-    assert process.stdout is not None
     parser = JpegFrameParser()
     frames = 0
     while (
-      not self._stop.is_set()
-      and (chunk := await process.stdout.read(16 * 1024))
+      not self.runner._stop.is_set()
+      and (chunk := await stdout.read(16 * 1024))
     ):
       for jpeg in parser.feed(chunk):
         frames += 1
+        self._newest = (jpeg, time.monotonic())
         for viewer in list(self.viewers):
           viewer.diagnostics.note_parsed(jpeg)
           viewer.offer(jpeg)
@@ -538,15 +639,24 @@ class CameraStreamBroadcast:
         stderr_task: asyncio.Task[float | None] | None = None
         frames = 0
         lag_seconds: float | None = None
-        command = connection._ffmpeg_command(
-          self._ffmpeg_binary, session, self._jpeg_quality
-        )
+        shown, *second = self.outputs
+        second_pipe: SecondPipe | None = None
+        second_reader: asyncio.Task[int] | None = None
         try:
+          if second:
+            second_pipe = SecondPipe()
           process = await asyncio.create_subprocess_exec(
-            *command,
+            *connection._ffmpeg_command(
+              self._ffmpeg_binary,
+              shown._session,
+              self._jpeg_quality,
+              second[0]._session if second else None,
+              second_pipe.url if second_pipe else None,
+            ),
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **(second_pipe.spawn_options if second_pipe else {}),
           )
           self._process = process
           if self._stop.is_set():
@@ -557,7 +667,12 @@ class CameraStreamBroadcast:
             ),
             f"HomeTiles camera FFmpeg log {session.entity_id}",
           )
-          frames = await self._async_read_frames(process)
+          if second_pipe:
+            second_reader = self._manager.hass.async_create_task(
+              second[0]._async_read_frames(await second_pipe.async_reader()),
+              f"HomeTiles camera other view {session.entity_id}",
+            )
+          frames = await shown._async_read_frames(process.stdout)
         except asyncio.CancelledError:
           raise
         except Exception:
@@ -576,10 +691,18 @@ class CameraStreamBroadcast:
           if stderr_task:
             with suppress(asyncio.CancelledError):
               lag_seconds = await stderr_task
+          if second_reader is not None:
+            second_reader.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+              await second_reader
+          if second_pipe is not None:
+            second_pipe.close()
           self._process = None
 
         if self._stop.is_set():
           break
+        if lag_seconds is not None or not frames:
+          self._drop_spare_output()
         reconnect_attempt = (
           0 if frames else min(reconnect_attempt + 1, 4)
         )
@@ -601,16 +724,60 @@ class CameraStreamBroadcast:
             session.entity_id,
             retry_delay,
           )
-        for viewer in list(self.viewers):
-          viewer.offer(_STREAM_RESTARTED)
+        for output in self.outputs:
+          for viewer in list(output.viewers):
+            viewer.offer(_STREAM_RESTARTED)
         try:
           await asyncio.wait_for(self._stop.wait(), timeout=retry_delay)
         except TimeoutError:
           pass
     finally:
-      self._manager.forget_broadcast(self)
-      for viewer in list(self.viewers):
-        viewer.close()
+      for output in self.outputs:
+        self._manager.forget_broadcast(output)
+        for viewer in list(output.viewers):
+          viewer.close()
+
+
+class SecondPipe:
+  """FFmpeg's second output: a pipe beside its stdout."""
+
+  def __init__(self) -> None:
+    self._read_fd, self._write_fd = os.pipe()
+    self._transport: asyncio.BaseTransport | None = None
+
+  @property
+  def url(self) -> str:
+    return f"pipe:{self._write_fd}"
+
+  @property
+  def spawn_options(self) -> dict[str, Any]:
+    return {"pass_fds": (self._write_fd,)}
+
+  async def async_reader(self) -> asyncio.StreamReader:
+    """Read it, once FFmpeg has its end: without ours it ends with FFmpeg."""
+    self._close_fd("_write_fd")
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    pipe = os.fdopen(self._read_fd, "rb", 0)
+    self._read_fd = -1  # The transport closes it.
+    self._transport, _ = await loop.connect_read_pipe(
+      lambda: asyncio.StreamReaderProtocol(reader), pipe
+    )
+    return reader
+
+  def close(self) -> None:
+    self._close_fd("_write_fd")
+    self._close_fd("_read_fd")
+    if self._transport is not None:
+      self._transport.close()
+      self._transport = None
+
+  def _close_fd(self, name: str) -> None:
+    fd = getattr(self, name)
+    if fd >= 0:
+      setattr(self, name, -1)
+      with suppress(OSError):
+        os.close(fd)
 
 
 class CameraStreamManager:
@@ -645,15 +812,9 @@ class CameraStreamManager:
   def tcp_connection(self) -> CameraStreamConnection:
     return self._tcp_connection
 
-  def join_broadcast(
-    self,
-    session: CameraStreamSession,
-    ffmpeg_binary: str,
-    jpeg_quality: int,
-    diagnostics: CameraStreamDiagnostics,
-  ) -> tuple[CameraStreamBroadcast, CameraStreamViewer]:
-    """Add a panel to the running stream of its camera, or start one."""
-    key = (
+  @staticmethod
+  def _broadcast_key(session: CameraStreamSession, jpeg_quality: int) -> tuple[Any, ...]:
+    return (
       session.entity_id,
       session.source,
       session.width,
@@ -664,17 +825,70 @@ class CameraStreamManager:
       getattr(session, "rotate", 0),
       getattr(session, "fit", "cover"),
     )
+
+  def _running_broadcast(
+    self, session: CameraStreamSession, ffmpeg_binary: str, jpeg_quality: int
+  ) -> CameraStreamBroadcast:
+    """The running stream of this camera and view, started if there is none."""
+    key = self._broadcast_key(session, jpeg_quality)
     broadcast = self._broadcasts.get(key)
-    if broadcast is None:
-      broadcast = CameraStreamBroadcast(
-        self, key, session, ffmpeg_binary, jpeg_quality
+    if broadcast is not None:
+      return broadcast
+    broadcast = CameraStreamBroadcast(
+      self, key, session, ffmpeg_binary, jpeg_quality
+    )
+    self._broadcasts[key] = broadcast
+    also = getattr(session, "also", None)
+    if also is not None:
+      other = replace(
+        session,
+        width=also.width,
+        height=also.height,
+        view=also.view,
+        rotate=also.rotate,
+        fit=also.fit,
+        also=None,
       )
-      self._broadcasts[key] = broadcast
-      broadcast.start()
-    else:
-      broadcast.hold()
+      other_key = self._broadcast_key(other, jpeg_quality)
+      if other_key not in self._broadcasts:
+        other_view = CameraStreamBroadcast(
+          self, other_key, other, ffmpeg_binary, jpeg_quality
+        )
+        broadcast.deliver_too(other_view)
+        self._broadcasts[other_key] = other_view
+    broadcast.start()
+    return broadcast
+
+  def start_ahead(self, session: CameraStreamSession) -> None:
+    """Start a direct stream while its panel is still being told the address:
+    by the time it has connected, FFmpeg is on its way to the first frame."""
+    if session.source is None:
+      return
+    broadcast = self._running_broadcast(
+      session,
+      get_ffmpeg_manager(self.hass).binary,
+      session.jpeg_quality or CAMERA_STREAM_JPEG_QUALITY,
+    )
+    if not broadcast.watched and not broadcast.runner.lingering:
+      # A panel that never comes does not keep it running.
+      broadcast.runner.linger(
+        CAMERA_SESSION_TTL_SECONDS, lambda: self._end_linger(broadcast.runner)
+      )
+
+  def join_broadcast(
+    self,
+    session: CameraStreamSession,
+    ffmpeg_binary: str,
+    jpeg_quality: int,
+    diagnostics: CameraStreamDiagnostics,
+  ) -> tuple[CameraStreamBroadcast, CameraStreamViewer]:
+    """Add a panel to the running stream of its camera, or start one."""
+    broadcast = self._running_broadcast(session, ffmpeg_binary, jpeg_quality)
+    broadcast.runner.hold()
     viewer = CameraStreamViewer(diagnostics)
     broadcast.viewers.append(viewer)
+    if (newest := broadcast.newest_frame()) is not None:
+      viewer.offer(newest)
     return broadcast, viewer
 
   def leave_broadcast(
@@ -684,22 +898,27 @@ class CameraStreamManager:
     viewer.close()
     with suppress(ValueError):
       broadcast.viewers.remove(viewer)
-    if broadcast.viewers:
+    if broadcast.watched:
       return
+    runner = broadcast.runner
     linger = CAMERA_PIPELINE_LINGER_SECONDS
     if linger > 0 and self._broadcasts.get(broadcast.key) is broadcast:
-      broadcast.linger(linger, lambda: self._end_linger(broadcast))
+      runner.linger(linger, lambda: self._end_linger(runner))
       return
-    self.forget_broadcast(broadcast)
-    broadcast.stop()
+    self._stop_broadcast(runner)
+
+  def _stop_broadcast(self, runner: CameraStreamBroadcast) -> None:
+    """End one FFmpeg and what it delivers; the next panel starts a new one."""
+    for output in runner.outputs:
+      self.forget_broadcast(output)
+    runner.stop()
 
   def _end_linger(self, broadcast: CameraStreamBroadcast) -> None:
     """The linger ran out: stop the pipeline unless a panel came back."""
     broadcast._linger = None
-    if broadcast.viewers:
+    if broadcast.watched:
       return
-    self.forget_broadcast(broadcast)
-    broadcast.stop()
+    self._stop_broadcast(broadcast)
 
   def forget_broadcast(self, broadcast: CameraStreamBroadcast) -> None:
     """Let the next panel start a new pipeline instead of a stopping one."""
@@ -792,11 +1011,11 @@ class CameraStreamManager:
     for broadcast in broadcasts:
       for viewer in list(broadcast.viewers):
         viewer.close()
-      broadcast.stop()
+      broadcast.runner.stop()
     for broadcast in broadcasts:
-      if broadcast.task is not None:
+      if broadcast.runner.task is not None:
         with suppress(asyncio.CancelledError, Exception):
-          await broadcast.task
+          await broadcast.runner.task
     self.local_camera_uploads.close_all()
     await self.audio_streams.async_shutdown()
     if self._tcp_server is not None:
@@ -845,12 +1064,15 @@ class CameraStreamManager:
     chunk: Any = None,
     quality: Any = None,
     box: Any = None,
+    also: Any = None,
   ) -> CameraStreamSession:
     """Resolve a direct stream or a still-image camera into a video session.
 
     box: the panel's popup can show a still camera's picture in its own shape
     within this size, so nothing is cut and no bars are sent; "ready" tells the
     size. Direct streams keep the requested frame.
+
+    also: the panel's other view (_other_view), kept ready for a direct stream.
     """
     view, rotate, fit = self._validate_view(view, rotate, fit)
     window = self._validate_window(window)
@@ -914,7 +1136,9 @@ class CameraStreamManager:
       window=window,
       chunk_bytes=chunk_bytes,
       jpeg_quality=jpeg_quality,
+      also=self._other_view(also, view, fps),
     )
+    self.start_ahead(session)
     async with self._lock:
       self._drop_expired_sessions_locked()
       self._sessions[token] = session
@@ -963,6 +1187,23 @@ class CameraStreamManager:
     if rotate not in CAMERA_TURN_FILTERS or fit not in CAMERA_FULL_FITS:
       raise ValueError("camera_invalid_stream_request")
     return view, rotate, fit
+
+  @classmethod
+  def _other_view(cls, also: Any, view: str, fps: int) -> OtherView | None:
+    """[width, height] of the popup or [width, height, turn, fit] of the full
+    screen; what makes no sense is left aside, the asked view matters."""
+    if not isinstance(also, (list, tuple)) or len(also) not in (2, 4):
+      return None
+    try:
+      other, rotate, fit = cls._validate_view(
+        "full" if len(also) == 4 else "popup", *(also[2:] or (0, None))
+      )
+      if other == view:
+        return None
+      width, height, _ = cls._validate_stream_request(also[0], also[1], fps, other)
+    except ValueError:
+      return None
+    return OtherView(width, height, other, rotate, fit)
 
   @staticmethod
   def _validate_window(window: Any) -> int:
@@ -1689,8 +1930,15 @@ class CameraStreamConnection:
     ffmpeg_binary: str,
     session: CameraStreamSession,
     jpeg_quality: int,
+    other: CameraStreamSession | None = None,
+    other_url: str | None = None,
   ) -> list[str]:
-    """Build the FFmpeg command that turns the camera into JPEG frames."""
+    """Build the FFmpeg command that turns the camera into JPEG frames.
+
+    With `other`, a direct stream's other view, its frames go to `other_url`
+    beside the ones on stdout: the camera is received, decoded and thinned
+    once, only scaling and encoding run twice.
+    """
     command = [ffmpeg_binary, "-hide_banner", "-loglevel", "warning"]
     image_mode = session.source is None
     if image_mode:
@@ -1721,7 +1969,7 @@ class CameraStreamConnection:
         ])
       command.extend(["-threads", str(CAMERA_STREAM_DECODE_THREADS)])
       command.extend(["-i", session.source])
-    video_filters: list[str] = []
+    thinning = ""
     scale_flags = ""
     if not image_mode:
       # Scaling runs on one thread and was the larger part of the work: every
@@ -1729,68 +1977,54 @@ class CameraStreamConnection:
       # of them. Keep only the first frame of each 1/fps slot first, which
       # never repeats a frame of a slower source. The area scaler is the
       # cheapest of the sharp ones for this large reduction.
-      video_filters.append(
+      thinning = (
         "select='isnan(prev_selected_t)"
-        f"+gt(floor(t*{session.fps}),floor(prev_selected_t*{session.fps}))'"
+        f"+gt(floor(t*{session.fps}),floor(prev_selected_t*{session.fps}))',"
       )
       scale_flags = ":flags=area"
-    width, height = upright_size(session)
-    if getattr(session, "fit", "cover") == "inside":
-      # The whole picture, as large as it fits, without bars.
-      video_filters.append(
-        f"scale={width}:{height}:"
-        "force_original_aspect_ratio=decrease:force_divisible_by=2:"
-        f"out_color_matrix=bt601:out_range=full{scale_flags}"
-      )
-    elif getattr(session, "fit", "cover") == "contain":
-      # The whole picture, black bars where its shape differs.
-      video_filters.extend([
-        (
-          f"scale={width}:{height}:"
-          "force_original_aspect_ratio=decrease:force_divisible_by=2:"
-          f"out_color_matrix=bt601:out_range=full{scale_flags}"
-        ),
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black",
+
+    def output(url: str) -> list[str]:
+      options = [
+        "-an",
+        "-pix_fmt", "yuvj420p",
+        "-color_range", "pc",
+        "-colorspace", "smpte170m",
+        "-color_primaries", "smpte170m",
+        "-color_trc", "smpte170m",
+        "-c:v", "mjpeg",
+        "-threads:v", "1",
+        "-q:v", str(jpeg_quality),
+      ]
+      if not image_mode:
+        # The select filter above already keeps at most one frame per 1/fps
+        # slot; pass those through unchanged. -fpsmax repeated frames: with
+        # the short probe FFmpeg never learns the source rate, so the cap
+        # became a constant output rate and a 20 FPS OBS stream reached the
+        # panel as 30 FPS with every third frame a copy (until v0.9.4b13),
+        # which also made the picture stutter. Duplicates waste ESP decode time and
+        # make the on-device counter look faster than the real video.
+        options.extend(["-fps_mode", "passthrough"])
+      options.extend([
+        "-flush_packets", "1",
+        "-f", "image2pipe",
+        url,
       ])
-    else:
-      video_filters.extend([
-        (
-          f"scale={width}:{height}:"
-          "force_original_aspect_ratio=increase:"
-          f"out_color_matrix=bt601:out_range=full{scale_flags}"
-        ),
-        f"crop={width}:{height}",
-      ])
-    if getattr(session, "view", "popup") == "full":
-      # Into the panel's own orientation: no turn on the panel at all.
-      video_filters.extend(CAMERA_TURN_FILTERS[session.rotate])
-    video_filters.append("setsar=1")
+      return options
+
+    filters = _view_filters(session, scale_flags)
+    if other is None or other_url is None:
+      command.extend(["-map", "0:v:0", "-vf", thinning + filters])
+      command.extend(output("pipe:1"))
+      return command
     command.extend([
-      "-map", "0:v:0",
-      "-an",
-      "-vf", ",".join(video_filters),
-      "-pix_fmt", "yuvj420p",
-      "-color_range", "pc",
-      "-colorspace", "smpte170m",
-      "-color_primaries", "smpte170m",
-      "-color_trc", "smpte170m",
-      "-c:v", "mjpeg",
-      "-threads:v", "1",
-      "-q:v", str(jpeg_quality),
-    ])
-    if not image_mode:
-      # The select filter above already keeps at most one frame per 1/fps
-      # slot; pass those through unchanged. -fpsmax repeated frames: with
-      # the short probe FFmpeg never learns the source rate, so the cap
-      # became a constant output rate and a 20 FPS OBS stream reached the
-      # panel as 30 FPS with every third frame a copy (until v0.9.4b13),
-      # which also made the picture stutter. Duplicates waste ESP decode time and
-      # make the on-device counter look faster than the real video.
-      command.extend(["-fps_mode", "passthrough"])
-    command.extend([
-      "-flush_packets", "1",
-      "-f", "image2pipe",
-      "pipe:1",
+      "-filter_complex",
+      f"[0:v:0]{thinning}split=2[in0][in1];"
+      f"[in0]{filters}[out0];"
+      f"[in1]{_view_filters(other, scale_flags)}[out1]",
+      "-map", "[out0]",
+      *output("pipe:1"),
+      "-map", "[out1]",
+      *output(other_url),
     ])
     return command
 
