@@ -27,8 +27,9 @@ _LOGGER = logging.getLogger(__name__)
 SHOWN_LEAF = "stat/tile_video"
 # Pictures a second FFmpeg makes for a tile; a panel takes what it manages.
 TILE_VIDEO_FPS = 15
-# FFmpeg's -q:v. A tile's picture is small: 10 to 25 KB.
-TILE_VIDEO_JPEG_QUALITY = 7
+# FFmpeg's -q:v: as good as the tile's still picture (images.py quality 88;
+# measured at 160x128: 37.6 and 37.5 dB, at 7 it was 33.6). 4 to 30 KB.
+TILE_VIDEO_JPEG_QUALITY = 3
 # One picture on its way while the panel decodes the one before.
 WINDOW = 2
 # A panel that says nothing for this long lost the message; it gets another.
