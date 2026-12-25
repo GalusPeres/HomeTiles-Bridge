@@ -15,6 +15,7 @@ This integration is the Home Assistant companion for the **HomeTiles** firmware.
 - Light, switch, cover, climate, media player, fan and scene/script/button control from the display
 - Speaker, Assist and wake words for ESP32-P4 displays with audio hardware (early version), and voice timers with their own sound and volume
 - Messages on the display: Home Assistant's notifications, a notify entity for automations, and the display's own rules
+- The display's night mode from Home Assistant: dimmed or off between two times, its brightness, and how bright and how long after a touch
 - The display's screensaver and standby from Home Assistant: a Screensaver switch, its start and Back to Home times, and a View select to open folders, popups and the screensaver
 - Lock and alarm panel control from encrypted displays, with codes checked by Home Assistant or, for devices that ignore wrong codes, by the Bridge
 - Experimental camera popups with local, receiver-paced JPEG video transport
@@ -176,6 +177,8 @@ The integration and the display exchange these topics over MQTT, or, for a displ
 | `base_topic/stat/display_brightness` | Display > HA | Current normal display brightness (1-100%) |
 | `base_topic/cmnd/screensaver_brightness` | HA > Display | Set screensaver brightness (1-100%) |
 | `base_topic/stat/screensaver_brightness` | Display > HA | Current screensaver brightness (1-100%) |
+| `base_topic/cmnd/night_mode` | HA > Display | Change the night mode: a JSON object with any of `mode` (`normal`, `dim`, `off`), `start`, `end`, `brightness`, `touch_brightness`, `after` (seconds) |
+| `base_topic/stat/night_mode` | Display > HA | The night mode's settings as one JSON object |
 | `base_topic/cmnd/io/{channel_id}` | HA > Display | Local relay command (`ON`/`OFF`, not retained) |
 | `base_topic/stat/io/{channel_id}` | Display > HA | Retained local relay or temperature state |
 

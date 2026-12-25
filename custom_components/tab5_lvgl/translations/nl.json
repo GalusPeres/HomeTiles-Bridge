@@ -223,6 +223,14 @@
     }
   },
   "entity": {
+    "time": {
+      "night_start": {
+        "name": "Begin nachtmodus"
+      },
+      "night_end": {
+        "name": "Einde nachtmodus"
+      }
+    },
     "event": {
       "panel_input": {
         "state_attributes": {
@@ -256,6 +264,27 @@
       }
     },
     "select": {
+      "night_mode": {
+        "name": "Nachtmodus",
+        "state": {
+          "normal": "Normaal",
+          "dim": "Gedimd",
+          "off": "Uit"
+        }
+      },
+      "night_after": {
+        "name": "Nachtmodus: donker na",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min"
+        }
+      },
       "display_theme": {
         "name": "Thema",
         "state": {
@@ -417,6 +446,12 @@
       }
     },
     "number": {
+      "night_brightness": {
+        "name": "Helderheid 's nachts"
+      },
+      "night_touch_brightness": {
+        "name": "Helderheid 's nachts bij aanraken"
+      },
       "strip_speed": {
         "name": "{name} snelheid"
       },

@@ -398,6 +398,9 @@ MESSAGE_PLATFORMS = ["notify"]
 # Forwarded only for panels with a push button or a rotary encoder on their I/O
 # page: one event entity each.
 INPUT_PLATFORMS = ["event"]
+# Forwarded only for panels with the night mode (night_mode.py): its two times
+# and, with the number platform, its two brightnesses.
+NIGHT_PLATFORMS = ["time"]
 
 MEDIA_COVER_MAX_BYTES = 14000
 # Home Assistant sends SUBSCRIBE packets batched, a moment after async_subscribe
@@ -1363,8 +1366,11 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
   types = {item["type"] for item in entry_local_io(entry)}
   if types & {"button", "encoder"}:
     platforms.extend(INPUT_PLATFORMS)
-  # An LED strip's speed.
-  if LOCAL_IO_LED in types and "number" not in platforms:
+  # An LED strip's speed and the night mode's brightnesses.
+  night = supports(merged_capabilities_data(entry), "night_mode")
+  if night:
+    platforms.extend(NIGHT_PLATFORMS)
+  if (LOCAL_IO_LED in types or night) and "number" not in platforms:
     platforms.append("number")
   return platforms
 

@@ -25,6 +25,7 @@ from .assist import (
     wake_choice,
 )
 from .capabilities import merged_capabilities_data, supports
+from .night_mode import NIGHT_AFTER_SECONDS, NIGHT_MODES, NightModeEntity
 from .timer_sound_select import HomeTilesTimerSoundSelect
 from .view_navigation import ViewNavigation
 from .const import (
@@ -77,6 +78,11 @@ async def async_setup_entry(
         entities.append(Tab5SleepSelect(
             entry, base_topic, TOPIC_POPUP_AFTER,
             f"{entry_device_id(entry)}_popup_after", "popup_after", "mdi:window-restore"))
+    # What the display does at night, and how long it stays brighter after a
+    # touch (night_mode.py).
+    if supports(capabilities, "night_mode"):
+        entities.append(HomeTilesNightModeSelect(entry, base_topic, "mode", "night_mode", "mdi:weather-night"))
+        entities.append(HomeTilesNightAfterSelect(entry, base_topic, "after", "night_after", "mdi:timer-outline"))
     if supports(capabilities, "view_navigation"):
         entities.append(HomeTilesViewSelect(entry, base_topic))
     # The Timer sound, unless the panel keeps it on its Audio page (user
@@ -217,6 +223,32 @@ class Tab5SleepSelect(SelectEntity):
         await mqtt.async_publish(self.hass, self._topic_cmd, label, qos=0, retain=False)
         self._attr_current_option = option
         self.async_write_ha_state()
+
+
+class HomeTilesNightModeSelect(NightModeEntity, SelectEntity):
+    """The display at night: as always, dimmed, or off."""
+
+    _attr_options = NIGHT_MODES
+
+    def _show(self, value: str) -> None:
+        self._attr_current_option = value
+
+    async def async_select_option(self, option: str) -> None:
+        if option in NIGHT_MODES:
+            await self._send(option)
+
+
+class HomeTilesNightAfterSelect(NightModeEntity, SelectEntity):
+    """How long a touch keeps the display brighter at night."""
+
+    _attr_options = list(NIGHT_AFTER_SECONDS)
+
+    def _show(self, value: str) -> None:
+        self._attr_current_option = value
+
+    async def async_select_option(self, option: str) -> None:
+        if option in NIGHT_AFTER_SECONDS:
+            await self._send(NIGHT_AFTER_SECONDS[option])
 
 
 class HomeTilesThemeSelect(SelectEntity):

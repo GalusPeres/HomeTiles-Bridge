@@ -21,6 +21,7 @@ from .device_helpers import (
     entry_device_id,
     state_topic,
 )
+from .night_mode import NightModeEntity
 from .local_io import (
     LOCAL_IO_LED,
     entry_local_io,
@@ -79,7 +80,29 @@ async def async_setup_entry(
         for descriptor in entry_local_io(entry)
         if descriptor["type"] == LOCAL_IO_LED
     )
+    # The night mode's brightness, and the one after a touch.
+    if supports(capabilities, "night_mode"):
+        entities.append(HomeTilesNightBrightness(
+            entry, base_topic, "brightness", "night_brightness", "mdi:brightness-4"))
+        entities.append(HomeTilesNightBrightness(
+            entry, base_topic, "touch_brightness", "night_touch_brightness", "mdi:brightness-6"))
     async_add_entities(entities)
+
+
+class HomeTilesNightBrightness(NightModeEntity, NumberEntity):
+    """A brightness of the panel's night mode (night_mode.py)."""
+
+    _attr_native_min_value = MIN_BRIGHTNESS_PERCENT
+    _attr_native_max_value = MAX_BRIGHTNESS_PERCENT
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = "%"
+    _attr_mode = NumberMode.SLIDER
+
+    def _show(self, value: int) -> None:
+        self._attr_native_value = value
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._send(max(MIN_BRIGHTNESS_PERCENT, min(MAX_BRIGHTNESS_PERCENT, round(value))))
 
 
 class HomeTilesStripSpeed(NumberEntity):

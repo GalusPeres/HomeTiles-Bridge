@@ -223,6 +223,14 @@
     }
   },
   "entity": {
+    "time": {
+      "night_start": {
+        "name": "Nattläget börjar"
+      },
+      "night_end": {
+        "name": "Nattläget slutar"
+      }
+    },
     "event": {
       "panel_input": {
         "state_attributes": {
@@ -256,6 +264,27 @@
       }
     },
     "select": {
+      "night_mode": {
+        "name": "Nattläge",
+        "state": {
+          "normal": "Normal",
+          "dim": "Dämpad",
+          "off": "Av"
+        }
+      },
+      "night_after": {
+        "name": "Nattläge: mörk efter",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min"
+        }
+      },
       "display_theme": {
         "name": "Tema",
         "state": {
@@ -417,6 +446,12 @@
       }
     },
     "number": {
+      "night_brightness": {
+        "name": "Ljusstyrka på natten"
+      },
+      "night_touch_brightness": {
+        "name": "Ljusstyrka på natten vid beröring"
+      },
       "strip_speed": {
         "name": "{name} hastighet"
       },

@@ -100,6 +100,9 @@ TOPIC_SCREENSAVER_AFTER = "screensaver_after"
 TOPIC_HOME_AFTER = "home_after"
 # An open popup's closing time (capability popup_close), the same steps.
 TOPIC_POPUP_AFTER = "popup_after"
+# The night mode (capability night_mode): its settings as one JSON object
+# (night_mode.py).
+TOPIC_NIGHT_MODE = "night_mode"
 TOPIC_SENSOR_SOC = "soc_pct"
 
 # Auto-sleep options: stable Home Assistant option keys (translated as

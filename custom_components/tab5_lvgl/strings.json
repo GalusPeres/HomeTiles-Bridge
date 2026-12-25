@@ -223,6 +223,14 @@
     }
   },
   "entity": {
+    "time": {
+      "night_start": {
+        "name": "Night Mode Start"
+      },
+      "night_end": {
+        "name": "Night Mode End"
+      }
+    },
     "event": {
       "panel_input": {
         "state_attributes": {
@@ -251,6 +259,27 @@
       }
     },
     "select": {
+      "night_mode": {
+        "name": "Night Mode",
+        "state": {
+          "normal": "Normal",
+          "dim": "Dimmed",
+          "off": "Off"
+        }
+      },
+      "night_after": {
+        "name": "Night Mode Dark After",
+        "state": {
+          "5s": "5 s",
+          "15s": "15 s",
+          "30s": "30 s",
+          "60s": "60 s",
+          "5min": "5 min",
+          "15min": "15 min",
+          "30min": "30 min",
+          "60min": "60 min"
+        }
+      },
       "display_theme": {
         "name": "Theme",
         "state": {
@@ -412,6 +441,12 @@
       }
     },
     "number": {
+      "night_brightness": {
+        "name": "Night Brightness"
+      },
+      "night_touch_brightness": {
+        "name": "Night Brightness on Touch"
+      },
       "strip_speed": {
         "name": "{name} speed"
       },
