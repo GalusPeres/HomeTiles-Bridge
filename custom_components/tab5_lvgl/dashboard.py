@@ -45,6 +45,9 @@ _REASONS = {
 class DashboardError(TileError):
     """The panel refused, or something named does not exist."""
 
+    # Another place or size would do: the answer then names the free ones.
+    about_room = False
+
 
 # --- Places ----------------------------------------------------------------------
 
@@ -171,7 +174,9 @@ class PanelDashboard:
         info, folder = await self.info(), await self._page(page)
         found = await self._tiles(folder["id"])
         return {"page": folder["id"], "name": folder["name"], "grid": {"columns": info["cols"], "rows": info["rows"]},
-                "tiles": [tiles.describe(tile) for tile in sorted(found, key=lambda t: (t.get("row", 0), t.get("col", 0)))],
+                # Below a head bar the page's Back tile is its X, not a tile.
+                "tiles": [tiles.describe(tile) for tile in sorted(found, key=lambda t: (t.get("row", 0), t.get("col", 0)))
+                          if not (tile.get("layout_hidden") and tiles.NAMES.get(tile["type"]) == "back")],
                 "free": free_areas(found, info["cols"], info["rows"])}
 
     async def _find(self, tile_id: Any, page: Any = None) -> tuple[int, dict, list[dict]]:
@@ -202,7 +207,9 @@ class PanelDashboard:
         answer = await self._request("POST", path, form)
         if not isinstance(answer, dict) or not answer.get("success"):
             reason = str(answer.get("error") if isinstance(answer, dict) else answer)
-            raise DashboardError(f"{_REASONS.get(reason, reason)} (the panel says: {reason})" if reason in _REASONS else reason)
+            error = DashboardError(_REASONS.get(reason, reason))
+            error.about_room = reason in ("Tile overlaps", "Unsupported tile size")
+            raise error
         return answer
 
     def _keep(self, steps: list[dict]) -> None:
@@ -254,8 +261,7 @@ class PanelDashboard:
         if changes.get("position") is None:
             changes["position"] = free_place(found, columns, rows, size)
             if changes["position"] is None:
-                raise self._with_room(DashboardError(f"there is no free place of {size[0]:g}x{size[1]:g} on "
-                                                     f"{page['name']}"), found, columns, rows)
+                raise self._with_room(self._no_place(size, page["name"]), found, columns, rows)
         form = tiles.apply(tiles.new_form(name), name, **changes)
         await self._check(form, name)
         used = {tile["index"] for tile in found}
@@ -270,7 +276,15 @@ class PanelDashboard:
         return {"done": "added", "page": page["id"], "tile": await self._one(page["id"], index)}
 
     @staticmethod
+    def _no_place(size: tuple[float, float], page: str) -> DashboardError:
+        error = DashboardError(f"there is no free place of {size[0]:g}x{size[1]:g} on {page}")
+        error.about_room = True
+        return error
+
+    @staticmethod
     def _with_room(error: DashboardError, found: list[dict], columns: float, rows: float, leave_out: Any = None) -> DashboardError:
+        if not error.about_room:
+            return error
         others = [tile for tile in found if tile.get("view_id") != leave_out]
         areas = free_areas(others, columns, rows)
         return DashboardError(f"{error}. The page is {columns} wide and {rows} high; free [column, row, width, height]: "
@@ -292,7 +306,7 @@ class PanelDashboard:
             if position is None:
                 position = free_place(others, columns, rows, (before["span_w"], before["span_h"]))
                 if position is None:
-                    raise self._with_room(DashboardError("there is no free place of this size on that page"),
+                    raise self._with_room(self._no_place((before["span_w"], before["span_h"]), "that page"),
                                           others, columns, rows)
             col, row = tiles._pair("position", position)
             answer = await self._move(folder, before["index"], target, col, row, others, columns, rows, before["view_id"])

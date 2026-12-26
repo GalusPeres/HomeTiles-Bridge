@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import timedelta
+import json
 import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, llm, selector
 
 from . import dashboard_guide as guide
@@ -125,6 +127,25 @@ _CALLS: dict[str, tuple[Callable, tuple[str, ...]]] = {
 }
 
 
+def _opened(args: dict[str, Any]) -> dict[str, Any]:
+    """The arguments as a model may send them: Home Assistant hands them on
+    unchecked, and some write a list or an object as text, or a null for what
+    they leave out."""
+    said = {}
+    for name, value in args.items():
+        if value is None:
+            continue
+        if name in ("position", "size", "options", "colors") and isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                raise tiles.TileError(f"{name}: {value!r} is no JSON") from None
+        elif name in ("page", "to_page", "panel") and not isinstance(value, str):
+            value = str(value)
+        said[name] = value
+    return said
+
+
 class DashboardTool(llm.Tool):
     """One tool: dashboard_guide.py says what it is, _CALLS what it does."""
 
@@ -145,7 +166,9 @@ class DashboardTool(llm.Tool):
         if self._changes:
             await async_require_admin(hass, llm_context.context)
         try:
-            said = await self._call(hass, tool_input.tool_args)
+            said = await self._call(hass, self.parameters(_opened(tool_input.tool_args)))
+        except vol.Invalid as error:
+            raise HomeAssistantError(f"{self.name}: {error}") from None
         except tiles.TileError as error:
             # Home Assistant tells the model; the text says what is allowed.
             raise as_home_assistant_error(error) from None
