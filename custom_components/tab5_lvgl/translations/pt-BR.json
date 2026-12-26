@@ -461,6 +461,24 @@
     "assist_not_connected": {
       "message": "Não é possível acessar o microfone da tela: a conexão criptografada não está pronta."
     },
+    "announcement_not_sent": {
+      "message": "O anúncio não chega à tela: a tela está offline ou a conexão criptografada ainda não está pronta."
+    },
+    "announcement_not_played": {
+      "message": "A tela não conseguiu reproduzir o anúncio ({error})."
+    },
+    "announcement_unavailable": {
+      "message": "A tela não pode reproduzir o anúncio: a tela está offline."
+    },
+    "announcement_no_speaker": {
+      "message": "Nenhum alto-falante reproduz o anúncio: ative o alto-falante da tela ou um alto-falante para as respostas do Assist na página Áudio da tela."
+    },
+    "announcement_timeout": {
+      "message": "A tela não informou a tempo que estava reproduzindo o anúncio."
+    },
+    "assist_announcing": {
+      "message": "A tela está reproduzindo um anúncio. Tente novamente quando ele terminar."
+    },
     "view_unavailable": {
       "message": "A tela está offline ou seu catálogo de visualizações não está pronto."
     },

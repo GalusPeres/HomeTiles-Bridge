@@ -461,6 +461,24 @@
     "assist_not_connected": {
       "message": "Das Mikrofon des Displays ist nicht erreichbar: Die verschl\u00fcsselte Verbindung ist noch nicht bereit."
     },
+    "announcement_not_sent": {
+      "message": "Die Durchsage erreicht das Display nicht: Das Display ist offline oder die verschl\u00fcsselte Verbindung ist noch nicht bereit."
+    },
+    "announcement_not_played": {
+      "message": "Das Display konnte die Durchsage nicht abspielen ({error})."
+    },
+    "announcement_unavailable": {
+      "message": "Das Display kann die Durchsage nicht abspielen: Das Display ist offline."
+    },
+    "announcement_no_speaker": {
+      "message": "Kein Lautsprecher spielt die Durchsage: Schalte auf der Audio-Seite des Displays seinen Lautsprecher oder einen Lautsprecher f\u00fcr Assist-Antworten ein."
+    },
+    "announcement_timeout": {
+      "message": "Das Display hat das Abspielen der Durchsage nicht rechtzeitig gemeldet."
+    },
+    "assist_announcing": {
+      "message": "Das Display spielt gerade eine Durchsage. Versuche es erneut, wenn sie beendet ist."
+    },
     "view_unavailable": {
       "message": "Das Display ist offline oder seine Ansichtsliste ist noch nicht bereit."
     },
