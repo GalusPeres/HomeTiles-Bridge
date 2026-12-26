@@ -16,7 +16,7 @@ Update through the Marketplace (Settings → Marketplace) and restart Home Assis
 
 ## Validation
 
-1203 automated tests passed.
+1209 automated tests passed.
 
 Thanks to @andredlng for the address and port settings and the clearer setup (#25, #26, #27), and to everyone testing.
 
