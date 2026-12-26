@@ -21,6 +21,20 @@ ZONE = datetime.timezone(datetime.timedelta(hours=1))
 NOW = datetime.datetime(2026, 10, 29, 14, 30, tzinfo=ZONE)
 
 
+def recorder_range(start, end, period):
+  """The range the Recorder really reads: it widens a day's and a month's to
+  whole ones, the end too. An end at midnight or on the first of a month takes
+  that day or month in (statistics_during_period, HA 2025.11 to 2026.12)."""
+  start, end = start.astimezone(ZONE), end.astimezone(ZONE)
+  if period == "day":
+    start = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = end.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(days=1)
+  elif period == "month":
+    start = start.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (end.replace(day=28) + datetime.timedelta(days=4)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+  return start, end
+
+
 def _message(payload: str):
   return types.SimpleNamespace(payload=payload, retain=False)
 
@@ -51,6 +65,8 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
         rows = self.rows if self.rows is not None else [{"change": 1.0, "sum": 1.0}]
 
       # Like the Recorder: only the rows of the asked range.
+      start, end = recorder_range(start, end, period)
+
       def inside(row):
         at = row.get("start")
         if isinstance(at, (int, float)):
@@ -167,17 +183,19 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
     # are read once, after that only the running month (October).
     january = self.local(2026, 1, 1).astimezone(datetime.timezone.utc)
     october = self.local(2026, 10, 1).astimezone(datetime.timezone.utc)
+    september_end = october - datetime.timedelta(seconds=1)
     now = NOW.astimezone(datetime.timezone.utc)
 
     def statistics(hass, start, end, ids, period, units, kinds):
       self.queries.append((start, end, period))
-      months = range(1, 10) if end == october else (range(10, 11) if start == october else range(1, 11))
+      start, end = recorder_range(start, end, period)
+      months = [month for month in range(1, 13) if start <= self.local(2026, month, 1) < end]
       return {stat_id: [{"start": self.local(2026, month, 1).timestamp(), "change": float(month) + self.extra,
                          "sum": 0.0} for month in months] for stat_id in ids}
     self.extra = 0.0
     self.scope["statistics_during_period"] = statistics
     answer = await self.request({"period": "year"})
-    self.assertEqual(self.queries, [(january, october, "month"), (october, now, "month")])
+    self.assertEqual(self.queries, [(january, september_end, "month"), (october, now, "month")])
     pv = next(entry for entry in answer["entries"] if entry["id"] == "sensor.pv")
     self.assertEqual(pv["values"], [float(month) for month in range(1, 11)])
     self.assertEqual(pv["total"], 55.0)
@@ -199,7 +217,28 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
     self.queries.clear()
     self.clock.now += LIMITS.ENERGY_YEAR_KEEP_S
     await self.request({"period": "year"})
-    self.assertEqual(self.queries, [(january, october, "month"), (october, now, "month")])
+    self.assertEqual(self.queries, [(january, september_end, "month"), (october, now, "month")])
+
+  async def test_the_running_month_counts_once(self):
+    # Issue GalusPeres/HomeTiles#205: the query of the closed months ended on
+    # the first of the running one, the Recorder gave that month as well, and
+    # its bar and the year's total had it twice (380.40 instead of 190.20).
+    self.rows = [{"start": self.local(2026, month, 1).timestamp(), "change": 10.0 * month, "sum": 0.0}
+                 for month in range(1, 11)]
+    for _ in range(2):  # read, then kept
+      answer = await self.request({"period": "year"})
+      pv = next(entry for entry in answer["entries"] if entry["id"] == "sensor.pv")
+      self.assertEqual(pv["values"], [10.0 * month for month in range(1, 11)])
+      self.assertEqual(pv["total"], 550.0)
+
+  async def test_january_has_no_closed_months(self):
+    january = datetime.datetime(2026, 1, 1, 0, 0, tzinfo=ZONE)
+    self.scope["dt_util"].now = lambda: january + datetime.timedelta(hours=5)
+    self.rows = [{"start": self.local(2025, 12, 1).timestamp(), "change": 99.0, "sum": 0.0},
+                 {"start": january.timestamp(), "change": 3.0, "sum": 0.0}]
+    answer = await self.request({"period": "year"})
+    pv = next(entry for entry in answer["entries"] if entry["id"] == "sensor.pv")
+    self.assertEqual((pv["values"], pv["total"], len(self.queries)), ([3.0], 3.0, 1))
 
   async def test_hours_by_the_clock(self):
     # Datetime starts too; the hour before midnight belongs to no bar.

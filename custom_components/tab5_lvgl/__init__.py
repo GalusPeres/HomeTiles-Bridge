@@ -5327,8 +5327,12 @@ class Tab5Bridge:
       else:
         closed = {}
         if month_start_utc > start_utc:
+          # The Recorder rounds a month's end up to the month's own end: asked
+          # up to the first of the running month it gave that one as well, and
+          # the year had it twice (GalusPeres/HomeTiles#205).
+          closed_end_utc = month_start_utc - timedelta(seconds=1)
           closed = statistics_during_period(
-            self.hass, start_utc, month_start_utc, all_stat_ids, "month", None, {"change", "sum"},
+            self.hass, start_utc, closed_end_utc, all_stat_ids, "month", None, {"change", "sum"},
           ) or {}
         self._energy_year_kept = {"key": year_key, "at": monotonic(), "rows": closed}
       running = statistics_during_period(
