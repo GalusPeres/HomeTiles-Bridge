@@ -103,6 +103,8 @@ from .camera_sources import (
 )
 from homeassistant.helpers import translation
 from .device_helpers import entry_device_info, is_bridge_entry, panel_entries
+from .dashboard_actions import async_register_dashboard_actions
+from .dashboard_panel import PanelRemote, undo_store_key
 from .rain_radar import RainRadar, custom_source, is_rain_radar_unique_id
 from .picture_store import FOLDER as PICTURE_FOLDER, OLD_FOLDER as OLD_PICTURE_FOLDER, move_old_folder
 from .webcam_source import Answer as WebcamAnswer, SiteRefused, WebcamSource, http_time, url_allowed
@@ -1003,6 +1005,17 @@ async def _async_setup_bridge_entry(hass: HomeAssistant, entry: ConfigEntry) -> 
   return True
 
 
+def _register_assistant_tools(hass: HomeAssistant) -> None:
+  """The panels' pages for assistants (dashboard_llm.py). An extra: another
+  shape of Home Assistant's helper leaves the panels themselves working."""
+  try:
+    from .dashboard_llm import async_register_dashboard_api
+
+    async_register_dashboard_api(hass)
+  except Exception:  # noqa: BLE001
+    _LOGGER.exception("HomeTiles tools for assistants are not available in this Home Assistant")
+
+
 async def async_setup(hass: HomeAssistant, config: Dict[str, Any]) -> bool:
   """Set up the integration namespace and service."""
   domain_data = hass.data.setdefault(DOMAIN, {"entries": {}})
@@ -1020,6 +1033,8 @@ async def async_setup(hass: HomeAssistant, config: Dict[str, Any]) -> bool:
     hass.async_create_task(hass.config_entries.flow.async_init(DOMAIN, context={"source": "system"}, data={}))
 
   await async_ensure_link_runtime(hass)
+  async_register_dashboard_actions(hass)
+  _register_assistant_tools(hass)
 
   if "camera_stream_manager" not in domain_data:
     camera_stream_manager = CameraStreamManager(hass)
@@ -1327,6 +1342,12 @@ def _cleanup_persisted_runtime_sensor_entities(
   )
 
 
+def dashboard_reachable(entry: ConfigEntry) -> bool:
+  """Pages, tiles and a screenshot from Home Assistant: firmware that can, on
+  the direct link (dashboard_panel.py)."""
+  return entry_transport(entry) == TRANSPORT_LINK and supports(merged_capabilities_data(entry), "dashboard")
+
+
 def entry_platforms(entry: ConfigEntry) -> List[str]:
   """Platforms to forward for this panel's announced capabilities."""
   platforms = list(PLATFORMS)
@@ -1337,6 +1358,8 @@ def entry_platforms(entry: ConfigEntry) -> List[str]:
     platforms.append("number")
   if supports(merged_capabilities_data(entry), "messages"):
     platforms.extend(MESSAGE_PLATFORMS)
+  if dashboard_reachable(entry):
+    platforms.append("image")
   types = {item["type"] for item in entry_local_io(entry)}
   if types & {"button", "encoder"}:
     platforms.extend(INPUT_PLATFORMS)
@@ -1737,6 +1760,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     return
   await Store(hass, 1, panel_entities_store_key(entry.entry_id)).async_remove()
   await Store(hass, 1, sound_targets_store_key(entry.entry_id)).async_remove()
+  await Store(hass, 1, undo_store_key(entry.entry_id)).async_remove()
   sources = hass.data.get(DOMAIN, {}).get(DATA_CAMERA_SOURCES)
   if sources is not None:
     await sources.async_forget_panel(str(entry_device_id(entry)))
@@ -1957,6 +1981,8 @@ class Tab5Bridge:
     # disk: after a restart of Home Assistant the panel may send it before
     # this entry listens (user 2026-12-13: the speakers did nothing until a
     # switch on the Audio page was flipped).
+    # The panel's pages and tiles (dashboard_panel.py), while it can answer.
+    self.dashboard_remote: Optional[PanelRemote] = None
     self._sound_request: Optional[SoundTargets] = None
     self._sound_request_saved: Optional[str] = None
     self._sound_store = Store(hass, 1, sound_targets_store_key(entry.entry_id))
@@ -2421,6 +2447,9 @@ class Tab5Bridge:
     )
     self._runtime_setup_complete = True
     await self._async_setup_requests()
+    if dashboard_reachable(self.entry):
+      self.dashboard_remote = PanelRemote(self.hass, self.entry, self, self.base_topic)
+      await self.dashboard_remote.async_start()
 
   async def _async_setup_plain_commands(self) -> None:
     """Subscribe the unencrypted command topics of an unpaired panel."""
@@ -2568,6 +2597,8 @@ class Tab5Bridge:
   async def async_unload(self) -> None:
     """Cleanup subscriptions."""
     self._runtime_setup_complete = False
+    if self.dashboard_remote is not None:
+      await self.dashboard_remote.async_stop()
     await self._async_stop_weather_updates()
     self._stop_calendar_updates()
     # Release any state-publish ownership so a surviving entry can reclaim it.

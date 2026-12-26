@@ -225,6 +225,7 @@ class PanelInputsTest(unittest.IsolatedAsyncioTestCase):
                 if getattr(node, "name", None) == "entry_platforms"
                 or isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) in wanted]
         scope = {"supports": lambda data, capability: False, "merged_capabilities_data": lambda item: {},
+                 "dashboard_reachable": lambda item: False,
                  "entry_local_io": self.local_io.entry_local_io,
                  "LOCAL_DEVICE_TYPES": self.local_io.LOCAL_DEVICE_TYPES, "LOCAL_IO_LED": self.local_io.LOCAL_IO_LED}
         module = ast.Module(body=[ast.ImportFrom(module="__future__", names=[

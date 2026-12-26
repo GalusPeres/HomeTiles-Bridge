@@ -440,7 +440,15 @@
         "name": "Assist"
       }
     },
+    "image": {
+      "screenshot": {
+        "name": "Schermata"
+      }
+    },
     "button": {
+      "screenshot": {
+        "name": "Scatta schermata"
+      },
       "assist": {
         "name": "Avvia Assist"
       }

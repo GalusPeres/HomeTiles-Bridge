@@ -440,7 +440,15 @@
         "name": "Assist"
       }
     },
+    "image": {
+      "screenshot": {
+        "name": "Zrzut ekranu"
+      }
+    },
     "button": {
+      "screenshot": {
+        "name": "Zrób zrzut ekranu"
+      },
       "assist": {
         "name": "Uruchom Assist"
       }

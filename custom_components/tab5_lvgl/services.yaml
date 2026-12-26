@@ -61,3 +61,183 @@ dismiss_message:
       example: washing_machine
       selector:
         text:
+
+get_dashboard:
+  name: Read the dashboard
+  description: The panel's grid and pages, or with a page its tiles and free areas.
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+    page:
+      name: Page
+      description: The page's name or number; "Home" or 0 for the first one.
+      example: Living room
+      selector:
+        text:
+
+set_tile:
+  name: Add or change a tile
+  description: Adds a tile, or changes the one named under Tile, and only what is filled in. The panel's Web Admin has to allow it (Settings > System > Security).
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+    page:
+      name: Page
+      description: The page's name or number; Home without it.
+      example: Living room
+      selector:
+        text:
+    tile:
+      name: Tile
+      description: The number of the tile to change, from "Read the dashboard". Leave it empty to add one.
+      selector:
+        number:
+          min: 1
+          max: 65535
+          mode: box
+    type:
+      name: Type
+      description: Needed for a new tile.
+      example: media
+      selector:
+        select:
+          mode: dropdown
+          options: [sensor, binary_sensor, energy, power_flow, weather, calendar, switch, cover, climate, fan, button, vacuum, number, select, datetime, media, camera, lock, alarm_panel, timer, clock, text, folder]
+    entity:
+      name: Entity
+      description: What the tile shows or controls.
+      selector:
+        entity:
+    title:
+      name: Title
+      description: Without one the tile takes the entity's name.
+      selector:
+        text:
+    icon:
+      name: Icon
+      description: Without one the tile takes the entity's icon.
+      selector:
+        icon:
+    position:
+      name: Position
+      description: Column and row from the top left, starting at 0, in steps of 0.5. A new tile without one takes the first free place.
+      example: "[2, 1]"
+      selector:
+        object:
+    size:
+      name: Size
+      description: Width and height in cells, in steps of 0.5.
+      example: "[3, 2]"
+      selector:
+        object:
+    options:
+      name: Options
+      description: What this type of tile can do besides, for example a media tile's volume.
+      example: '{"volume": true}'
+      selector:
+        object:
+    colors:
+      name: Colors
+      description: A color of its own, "fill", and colors by state or value.
+      example: '{"icon_color": "#FF9800", "fill": true}'
+      selector:
+        object:
+
+move_tile:
+  name: Move a tile
+  description: To another place, also on another page. The tile keeps all its settings.
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+    tile:
+      name: Tile
+      description: The tile's number, from "Read the dashboard".
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65535
+          mode: box
+    to_page:
+      name: To page
+      description: The page's name or number; without it the tile stays on its page.
+      example: Lights
+      selector:
+        text:
+    position:
+      name: Position
+      description: Column and row; without it the first free place there.
+      example: "[0, 1]"
+      selector:
+        object:
+
+delete_tile:
+  name: Delete a tile
+  description: Takes a tile off its page. A folder whose page still has tiles is not deleted.
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+    tile:
+      name: Tile
+      description: The tile's number, from "Read the dashboard".
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65535
+          mode: box
+
+undo_dashboard_change:
+  name: Undo the last change
+  description: Takes back the last change made from Home Assistant, step by step.
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+
+export_dashboard:
+  name: Export the dashboard
+  description: The whole dashboard as the file the panel's Web Admin exports.
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+
+import_dashboard:
+  name: Import a dashboard
+  description: Replaces every page with an export of a panel with the same screen. "Undo the last change" brings the former dashboard back.
+  fields:
+    panel:
+      name: Panel
+      description: Not needed with only one panel.
+      selector:
+        device:
+          integration: tab5_lvgl
+    dashboard:
+      name: Dashboard
+      description: The exported file's content.
+      required: true
+      selector:
+        object:

@@ -1,4 +1,5 @@
-"""Tap-to-talk button for a HomeTiles panel's microphone.
+"""A HomeTiles panel's buttons: tap-to-talk, and the screenshot
+(dashboard_entities.py).
 
 Pressing the button starts one Assist run on the panel's Assist satellite
 (assist_satellite.py), so a HomeTiles Scene tile can start voice control.
@@ -23,6 +24,13 @@ async def async_setup_entry(
 ) -> None:
     if supports(merged_capabilities_data(entry), "audio_input"):
         async_add_entities([HomeTilesAssistButton(entry)])
+    data = getattr(hass, "data", None)
+    bridges = data.get(DOMAIN, {}).get("entries", {}) if isinstance(data, dict) else {}
+    remote = getattr(bridges.get(entry.entry_id), "dashboard_remote", None)
+    if remote is not None:
+        from .dashboard_entities import HomeTilesScreenshotButton
+
+        async_add_entities([HomeTilesScreenshotButton(entry, remote)])
 
 
 class HomeTilesAssistButton(ButtonEntity):

@@ -440,7 +440,15 @@
         "name": "Assist"
       }
     },
+    "image": {
+      "screenshot": {
+        "name": "Schermafbeelding"
+      }
+    },
     "button": {
+      "screenshot": {
+        "name": "Schermafbeelding maken"
+      },
       "assist": {
         "name": "Assist starten"
       }

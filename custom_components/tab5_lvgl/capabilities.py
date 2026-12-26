@@ -12,7 +12,7 @@ def normalise_capabilities(value: Any) -> dict[str, bool]:
     if not isinstance(value, dict):
         raise ValueError("invalid_capabilities")
     result = {}
-    for key in ("audio_input", "audio_output", "battery_soc", "display_rotation", "display_theme",
+    for key in ("audio_input", "audio_output", "battery_soc", "dashboard", "display_rotation", "display_theme",
                 "legacy_external_temperature", "local_camera", "local_camera_stream", "messages",
                 "popup_close", "screensaver_control", "timer_settings", "timers", "view_navigation"):
         if key in value:
@@ -35,7 +35,7 @@ def supports(data: Mapping[str, Any], capability: str) -> bool:
     if capability in explicit:
         return explicit[capability] is True
     if capability in ("view_navigation", "local_camera", "local_camera_stream", "audio_output",
-                      "audio_input", "display_theme", "display_rotation", "messages",
+                      "audio_input", "dashboard", "display_theme", "display_rotation", "messages",
                       "popup_close", "screensaver_control", "timer_settings", "timers"):
         # Never inferred: only firmware that announces it can answer requests.
         return False

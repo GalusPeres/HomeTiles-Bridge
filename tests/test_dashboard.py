@@ -7,8 +7,11 @@ every option (2026-12-27).
 """
 from __future__ import annotations
 
+import ast
 import asyncio
 import json
+from pathlib import Path
+import re
 import unittest
 from urllib.parse import parse_qs
 
@@ -17,6 +20,9 @@ from test_link_protocol import load_link_module
 TILES = load_link_module("dashboard_tiles")
 DASH = load_link_module("dashboard")
 LINK = load_link_module("dashboard_link")
+GUIDE = load_link_module("dashboard_guide")
+BACKUP = load_link_module("dashboard_backup")
+ROOT = Path(__file__).resolve().parents[1] / "custom_components/tab5_lvgl"
 
 
 class FakePanel:
@@ -157,9 +163,11 @@ class DashboardTests(unittest.TestCase):
 
     def test_the_entity_is_checked_first(self):
         asked = []
-        self.dash = DASH.PanelDashboard(self.panel.request,
-                                        check_entity=lambda entity, name: asked.append((entity, name)) or
-                                        (f"{entity} is not in Home Assistant" if entity == "sensor.no" else None))
+
+        async def check(entity, name):
+            asked.append((entity, name))
+            return f"{entity} is not in Home Assistant" if entity == "sensor.no" else None
+        self.dash = DASH.PanelDashboard(self.panel.request, check_entity=check)
         self.refused(self.dash.set_tile(type="sensor", entity_id="sensor.no"), "is not in Home Assistant")
         self.add(type="weather", entity_id="weather.home", options={"temperature_sensor": "sensor.out"})
         self.assertEqual(asked[1:], [("weather.home", "weather"), ("sensor.out", "weather")])
@@ -203,7 +211,7 @@ class DashboardTests(unittest.TestCase):
         self.panel.changes = False
         for change in (self.dash.set_tile(type="switch", entity_id="light.a"), self.dash.move_tile(1, to_page=0),
                        self.dash.delete_tile(1), self.dash.undo()):
-            self.refused(change, "Settings > Home Assistant")
+            self.refused(change, "Settings > System > Security")
         self.assertFalse([one for one in self.panel.asked if one[0] == "POST"])
         self.assertFalse(run(self.dash.overview())["changes_allowed"], "it can still be read")
 
@@ -218,6 +226,13 @@ class PlaceTests(unittest.TestCase):
 
     def test_hidden_tiles_take_no_room(self):
         self.assertEqual(DASH.free_place([{"col": 0, "row": 0, "span_w": 1, "span_h": 1, "layout_hidden": True}], 1, 1, (1, 1)), (0, 0))
+
+    def test_a_half_row_below(self):
+        """Upright panels have 4 x 6.5 cells."""
+        full = [{"col": 0, "row": row, "span_w": 4, "span_h": 1} for row in range(6)]
+        self.assertEqual(DASH.free_place(full, 4, 6.5, (1, 0.5)), (0, 6))
+        self.assertEqual(DASH.free_place(full, 4, 6.5, (1, 1)), None)
+        self.assertEqual(DASH.free_areas(full, 4, 6.5), [[0, 6, 4, 0.5]])
 
     def test_free_areas(self):
         self.assertEqual(DASH.free_areas([], 6, 4), [[0, 0, 6, 4]])
@@ -300,6 +315,53 @@ class LinkTests(unittest.TestCase):
         self.assertFalse(link.answered("b/stat/dashboard/../x", b"200 a/b\n"))
         with self.assertRaises(LINK.DashboardLinkError):
             LINK.build_request("0" * 16, "POST", "/api/tiles", {"title": "x" * 70_000})
+
+
+class GuideTests(unittest.TestCase):
+    """What an assistant reads names the tools and types there are."""
+
+    def test_the_tools_and_their_words(self):
+        source = (ROOT / "dashboard_llm.py").read_text(encoding="utf-8")
+        calls = next(node.value for node in ast.parse(source).body if isinstance(node, ast.AnnAssign)
+                     and getattr(node.target, "id", "") == "_CALLS")
+        self.assertEqual([key.value for key in calls.keys], list(GUIDE.TOOLS))
+        for name in re.findall(r"hometiles__[a-z_]+", GUIDE.PROMPT + json.dumps(GUIDE.TOOLS)):
+            self.assertIn(name, GUIDE.TOOLS)
+        for name, (title, description, parameters, changes) in GUIDE.TOOLS.items():
+            self.assertTrue(title and description.endswith("."), name)
+            self.assertIsInstance(changes, bool)
+        # What the tool hands on is what the dashboard takes.
+        taken = set(GUIDE.TOOLS["hometiles__set_tile"][2])
+        self.assertEqual(taken, {"panel", "page", "tile", "type", "entity", "title", "icon", "position", "size", "options",
+                                 "colors"})
+
+    def test_the_actions_are_described(self):
+        actions = next(node.value for node in ast.parse((ROOT / "dashboard_actions.py").read_text(encoding="utf-8")).body
+                       if isinstance(node, ast.AnnAssign) and getattr(node.target, "id", "") == "ACTIONS")
+        services = (ROOT / "services.yaml").read_text(encoding="utf-8")
+        for key, value in zip(actions.keys, actions.values):
+            block = re.search(rf"^{key.value}:\n((?:  .*\n|\n)*)", services, re.M)
+            self.assertIsNotNone(block, key.value)
+            fields = set(re.findall(r"^    ([a-z_]+):$", block.group(1), re.M))
+            named = {"panel"} | {one.args[0].value for one in value.elts[1].keys}
+            self.assertEqual(fields, named, key.value)
+        types = re.search(r"options: \[([a-z_, ]+)\]", services).group(1).split(", ")
+        self.assertEqual(sorted(types), sorted(set(TILES.catalogue()) - {"animation"}))
+
+
+class WiringTests(unittest.TestCase):
+    def test_only_panels_that_can_answer(self):
+        tree = ast.parse((ROOT / "__init__.py").read_text(encoding="utf-8"))
+        body = [node for node in tree.body if getattr(node, "name", None) == "dashboard_reachable"]
+        capabilities = load_link_module("capabilities")
+        scope = {"entry_transport": lambda entry: entry["transport"], "TRANSPORT_LINK": "link",
+                 "supports": capabilities.supports, "merged_capabilities_data": lambda entry: entry}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[ast.ImportFrom(module="__future__", names=[
+            ast.alias(name="annotations")], level=0), *body], type_ignores=[])), "x", "exec"), scope)
+        can = {"capabilities": capabilities.normalise_capabilities({"dashboard": True})}
+        self.assertTrue(scope["dashboard_reachable"]({"transport": "link", **can}))
+        self.assertFalse(scope["dashboard_reachable"]({"transport": None, **can}), "never over an MQTT broker")
+        self.assertFalse(scope["dashboard_reachable"]({"transport": "link"}), "older firmware")
 
 
 if __name__ == "__main__":

@@ -460,6 +460,7 @@ class BridgeWiringTest(unittest.IsolatedAsyncioTestCase):
             # No timer host: these panels have no "timers" capability.
             "merged_capabilities_data": lambda entry: {},
             "supports": lambda data, capability: False,
+            "dashboard_reachable": lambda entry: False,
         }
         self.Bridge = bridge_class(scope)
         self.handled = []

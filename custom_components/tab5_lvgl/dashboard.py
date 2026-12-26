@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping
 import json
 from typing import Any
 
+from . import dashboard_backup as backups
 from . import dashboard_tiles as tiles
 from .dashboard_tiles import TileError
 
@@ -22,7 +23,7 @@ Form = dict[str, str]
 # method, path, form -> the panel's JSON
 Request = Callable[[str, str, Mapping[str, Any] | None], Awaitable[Any]]
 # The entity and the tile's type -> why it cannot be used, or None.
-EntityCheck = Callable[[str, str], str | None]
+EntityCheck = Callable[[str, str], Awaitable[str | None]]
 
 HOME = 0
 MOST_UNDO = 20
@@ -33,6 +34,11 @@ _REASONS = {
     "Folder not empty": "the page still has tiles; delete or move them first",
     "Settings tile only allowed in Home": "the settings tile stays on Home",
     "Back tile only allowed in folders": "a back tile belongs on a page, not on Home",
+    "Back tile stays on its page": "a back tile stays on its page",
+    "A page of the head bar has no tile": "this page is one of the head bar's dots; take it out of them in the Web Admin first",
+    "A page cannot go into itself": "a page cannot go into itself",
+    "Changes from Home Assistant are switched off": "the panel does not take changes from Home Assistant; the switch is in "
+                                                    "its Web Admin under Settings > System > Security",
 }
 
 
@@ -47,42 +53,42 @@ def _halves(tile: Mapping[str, Any]) -> tuple[int, int, int, int]:
     return tuple(round(float(tile.get(key) or 0) * 2) for key in ("col", "row", "span_w", "span_h"))
 
 
-def _taken(page: list[dict], columns: int, rows: int, leave_out: Any = None) -> list[list[bool]]:
+def _taken(page: list[dict], columns: float, rows: float, leave_out: Any = None) -> list[list[bool]]:
     """Which half cells of the page have a tile."""
-    field = [[False] * columns * 2 for _ in range(rows * 2)]
+    field = [[False] * round(columns * 2) for _ in range(round(rows * 2))]
     for tile in page:
         if tile.get("layout_hidden") or (leave_out is not None and tile.get("view_id") == leave_out):
             continue
         col, row, width, height = _halves(tile)
-        for y in range(row, min(row + height, rows * 2)):
-            for x in range(col, min(col + width, columns * 2)):
+        for y in range(row, min(row + height, len(field))):
+            for x in range(col, min(col + width, len(field[0]))):
                 field[y][x] = True
     return field
 
 
-def free_place(page: list[dict], columns: int, rows: int, size: tuple[float, float],
+def free_place(page: list[dict], columns: float, rows: float, size: tuple[float, float],
                leave_out: Any = None) -> tuple[float, float] | None:
     """The first place for this size: from the top left, whole cells first."""
     field = _taken(page, columns, rows, leave_out)
     width, height = round(size[0] * 2), round(size[1] * 2)
     for step in (2, 1):
-        for row in range(0, rows * 2 - height + 1, 1 if height % 2 else step):
-            for col in range(0, columns * 2 - width + 1, step):
+        for row in range(0, len(field) - height + 1, 1 if height % 2 else step):
+            for col in range(0, len(field[0]) - width + 1, step):
                 if not any(field[y][x] for y in range(row, row + height) for x in range(col, col + width)):
                     return col / 2, row / 2
     return None
 
 
-def free_areas(page: list[dict], columns: int, rows: int, most: int = 6) -> list[list[float]]:
+def free_areas(page: list[dict], columns: float, rows: float, most: int = 6) -> list[list[float]]:
     """The largest free areas as [column, row, width, height]."""
     field = _taken(page, columns, rows)
     found = set()
-    for top in range(rows * 2):
-        for left in range(columns * 2):
+    for top in range(len(field)):
+        for left in range(len(field[0])):
             if field[top][left]:
                 continue
-            width = columns * 2
-            for bottom in range(top, rows * 2):
+            width = len(field[0])
+            for bottom in range(top, len(field)):
                 run = 0
                 while left + run < width and not field[bottom][left + run]:
                     run += 1
@@ -157,7 +163,11 @@ class PanelDashboard:
                              + ", ".join(f"{folder['name']} ({folder['id']})" for folder in folders))
 
     async def read_page(self, page: Any = None) -> dict[str, Any]:
-        """A page's tiles in words, and where there is room."""
+        """A page's tiles in words, and where there is room.
+
+        ``free`` lists the largest free areas as [column, row, width, height];
+        they overlap each other.
+        """
         info, folder = await self.info(), await self._page(page)
         found = await self._tiles(folder["id"])
         return {"page": folder["id"], "name": folder["name"], "grid": {"columns": info["cols"], "rows": info["rows"]},
@@ -185,8 +195,7 @@ class PanelDashboard:
     async def _allowed(self) -> dict:
         info = await self.info()
         if info.get("changes") is not True:
-            raise DashboardError("this panel does not take changes from Home Assistant yet; the switch is in its "
-                                 "Web Admin under Settings > Home Assistant")
+            raise DashboardError(_REASONS["Changes from Home Assistant are switched off"])
         return info
 
     async def _post(self, path: str, form: Mapping[str, Any]) -> dict:
@@ -201,11 +210,11 @@ class PanelDashboard:
         if self._changed:
             self._changed(self.undo_steps)
 
-    def _check(self, form: Form, name: str) -> None:
+    async def _check(self, form: Form, name: str) -> None:
         if tiles.missing_entity(form, name):
             raise TileError(f"a {name} tile needs an entity: one of " + ", ".join(tiles.KINDS[name].takes or ("sensor",)))
         for entity_id in tiles.entities_of(form, name) if self._check_entity else ():
-            if refused := self._check_entity(entity_id, name):
+            if refused := await self._check_entity(entity_id, name):
                 raise TileError(refused)
 
     async def set_tile(self, *, tile: Any = None, page: Any = None, type: str | None = None, **changes: Any) -> dict[str, Any]:
@@ -230,7 +239,7 @@ class PanelDashboard:
                 changes.setdefault("size", [max(float(form["span_w"]), tiles.KINDS[name].least[0]),
                                             max(float(form["span_h"]), tiles.KINDS[name].least[1])])
             form = tiles.apply(form, name, **changes)
-            self._check(form, name)
+            await self._check(form, name)
             try:
                 await self._post("/api/tiles", {**form, "folder": folder, "index": before["index"]})
             except DashboardError as error:
@@ -238,7 +247,7 @@ class PanelDashboard:
             self._keep([{"do": "put", "page": folder, "index": before["index"], "form": old_form, "tile": before["view_id"]}])
             return {"done": "changed", "page": folder, "tile": await self._one(folder, before["index"])}
 
-    async def _add(self, page: dict, name: str, columns: int, rows: int, changes: dict[str, Any]) -> dict[str, Any]:
+    async def _add(self, page: dict, name: str, columns: float, rows: float, changes: dict[str, Any]) -> dict[str, Any]:
         found = await self._tiles(page["id"])
         size = tiles.checked_size(name, changes.get("size") or tiles.KINDS[name].size)
         changes["size"] = size
@@ -248,7 +257,7 @@ class PanelDashboard:
                 raise self._with_room(DashboardError(f"there is no free place of {size[0]:g}x{size[1]:g} on "
                                                      f"{page['name']}"), found, columns, rows)
         form = tiles.apply(tiles.new_form(name), name, **changes)
-        self._check(form, name)
+        await self._check(form, name)
         used = {tile["index"] for tile in found}
         index = next((slot for slot in range((await self.info()).get("slots", 64)) if slot not in used), None)
         if index is None:
@@ -261,7 +270,7 @@ class PanelDashboard:
         return {"done": "added", "page": page["id"], "tile": await self._one(page["id"], index)}
 
     @staticmethod
-    def _with_room(error: DashboardError, found: list[dict], columns: int, rows: int, leave_out: Any = None) -> DashboardError:
+    def _with_room(error: DashboardError, found: list[dict], columns: float, rows: float, leave_out: Any = None) -> DashboardError:
         others = [tile for tile in found if tile.get("view_id") != leave_out]
         areas = free_areas(others, columns, rows)
         return DashboardError(f"{error}. The page is {columns} wide and {rows} high; free [column, row, width, height]: "
@@ -292,7 +301,7 @@ class PanelDashboard:
             return {"done": "moved", "page": target, "tile": await self._one(target, answer["index"])}
 
     async def _move(self, folder: int, index: int, target: int, col: float, row: float, others: list[dict],
-                    columns: int, rows: int, tile_id: Any) -> dict:
+                    columns: float, rows: float, tile_id: Any) -> dict:
         try:
             return await self._post("/api/tiles/move", {"folder": folder, "index": index, "to": target,
                                                         "col": f"{col:g}", "row": f"{row:g}"})
@@ -318,6 +327,10 @@ class PanelDashboard:
             if not self.undo_steps:
                 raise DashboardError("there is nothing to undo")
             step = self.undo_steps[-1]
+            if step["do"] == "import":
+                said = await backups.Import(self._request, self._post, step["backup"]).run()
+                self._drop()
+                return {**said, "done": "the dashboard before the import is back", "more_to_undo": 0}
             now = await self._request("GET", "/api/tiles", {"folder": step["page"], "index": step["index"]})
             here = now.get("view_id") if now.get("type") else None
             if here != step["tile"]:
@@ -338,6 +351,23 @@ class PanelDashboard:
                 said = {"done": "as before", "page": step["page"], "tile": await self._one(step["page"], step["index"])}
             self._drop()
             return {**said, "more_to_undo": len(self.undo_steps)}
+
+    # The whole dashboard -------------------------------------------------------
+
+    async def export(self, exported_at: str = "") -> dict[str, Any]:
+        """The file the panel's Web Admin exports (dashboard_backup.py)."""
+        async with self._lock:
+            return await backups.export(self._request, exported_at)
+
+    async def import_backup(self, backup: Any) -> dict[str, Any]:
+        """Replaces every page. The dashboard before it is kept for undo."""
+        async with self._lock:
+            backups.check(backup, await self._allowed())
+            before = await backups.export(self._request, "")
+            # The older steps name tiles that are gone after this.
+            self.undo_steps = []
+            self._keep([{"do": "import", "backup": before}])
+            return await backups.Import(self._request, self._post, backup).run()
 
     def _drop(self) -> None:
         self.undo_steps = self.undo_steps[:-1]

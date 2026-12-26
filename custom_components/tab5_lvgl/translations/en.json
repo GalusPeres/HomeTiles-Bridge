@@ -435,7 +435,15 @@
         "name": "Assist"
       }
     },
+    "image": {
+      "screenshot": {
+        "name": "Screenshot"
+      }
+    },
     "button": {
+      "screenshot": {
+        "name": "Take screenshot"
+      },
       "assist": {
         "name": "Start Assist"
       }
