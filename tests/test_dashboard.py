@@ -175,8 +175,13 @@ class FakePanel:
         return {"success": True, "index": slot}
 
 
+# One loop for all of them: every new one takes a socket pair, and Windows ran
+# out of ports in a long run.
+LOOP = asyncio.new_event_loop()
+
+
 def run(coroutine):
-    return asyncio.run(coroutine)
+    return LOOP.run_until_complete(coroutine)
 
 
 class DashboardTests(unittest.TestCase):
@@ -454,6 +459,81 @@ class DashboardTests(unittest.TestCase):
         self.assertGreater(done, 80)
         self.assertGreater(refused, 40)
 
+    def state(self):
+        return {page: {(tile["title"], tile["type"], *(tile[key] for key in ("col", "row", "span_w", "span_h")),
+                        tile["form"].get("icon_colors", "")) for tile in found.values() if not tile.get("layout_hidden")}
+                for page, found in self.panel.pages.items()}
+
+    def test_step_by_step_back_to_the_start(self):
+        """Three rebuilds, one undo after the other: the second was refused, its
+        tiles had come back under new numbers (Guition S3, 2026-12-27)."""
+        made = self.the_users_page()
+        states = [self.state()]
+        for word in ("a", "b", "c"):
+            run(self.dash.fill_page([{"type": "sensor", "entity": f"sensor.{word}{n}", "title": f"{word}{n}", "size": [1, 0.5]}
+                                     for n in range(9)], replace=True))
+            states.append(self.state())
+        while len(states) > 1:
+            states.pop()
+            run(self.dash.undo())
+            self.assertEqual(self.state(), states[-1])
+        self.assertNotEqual({tile["view_id"] for tile in self.panel.pages[0].values()}, set(made.values()))
+        # Another type is another tile: back too, and what was before it.
+        lamp = self.add(tile=self.panel.pages[0][1]["view_id"], title="Sun")["id"]
+        before = self.state()
+        changed = self.add(tile=lamp, type="switch", entity_id="light.a")["id"]
+        self.assertNotEqual(changed, lamp)
+        run(self.dash.undo())
+        self.assertEqual(self.state(), before)
+        run(self.dash.undo())
+        self.assertIn("PV", self.page_now())
+
+    def test_any_changes_and_all_of_them_back(self):
+        chance = random.Random(27)
+        for round_ in range(40):
+            self.panel = FakePanel(chance.choice([3, 6]), chance.choice([3, 4]))
+            self.dash = DASH.PanelDashboard(self.panel.request, changed=lambda steps: json.dumps(steps))
+            folder = run(self.dash.set_tile(type="folder", title="Room"))["tile"]["page"]
+            states = [self.state()]
+            self.dash.undo_steps = []
+            for turn in range(chance.randint(4, 18)):
+                page = chance.choice([0, 0, folder])
+                here = [tile for tile in self.panel.pages[page].values() if tile["type"] != 4 and not tile.get("layout_hidden")]
+                tile = chance.choice(here)["view_id"] if here else None
+                size = chance.choice([[1, 1], [1, 0.5], [2, 1]])
+                what = {"entity_id": f"sensor.{turn}", "title": f"{round_}-{turn}"}
+                try:
+                    match chance.choice(["fill", "fill", "replace", "add", "edit", "type", "move", "delete", "arrange"]):
+                        case "fill" | "replace" as how:
+                            run(self.dash.fill_page([{"type": "sensor", "entity": "sensor.x", "title": f"{round_}-{turn}-{n}", "size": size}
+                                                     for n in range(chance.randint(1, 5))]
+                                                    + ([{"tile": tile, "title": f"e{turn}"}] if tile and chance.random() < 0.5 else []),
+                                                    page=page, replace=how == "replace"))
+                        case "add":
+                            run(self.dash.set_tile(page=page, type="sensor", size=size, **what))
+                        case "edit" if tile:
+                            run(self.dash.set_tile(tile=tile, title=what["title"], size=size))
+                        case "type" if tile:
+                            run(self.dash.set_tile(tile=tile, type=chance.choice(["energy", "text", "number"]),
+                                                   **({} if chance.random() < 0.3 else {"title": what["title"]})))
+                        case "move" if tile:
+                            run(self.dash.move_tile(tile, to_page=chance.choice([0, folder]), position=[chance.randint(0, 2), chance.randint(0, 2)]))
+                        case "delete" if tile:
+                            run(self.dash.delete_tile(tile))
+                        case "arrange" if tile:
+                            run(self.dash.arrange_page({tile: [chance.randint(0, 2), chance.randint(0, 2)]}, page=page))
+                        case _:
+                            continue
+                except TILES.TileError:
+                    self.assertEqual(self.state(), states[-1])
+                    continue
+                states.append(self.state())
+            self.assertEqual(len(self.dash.undo_steps), len(states) - 1)
+            while len(states) > 1:
+                states.pop()
+                run(self.dash.undo())
+                self.assertEqual(self.state(), states[-1])
+
     def test_a_page_is_brought_up(self):
         page = run(self.dash.set_tile(type="folder", title="Lights"))["tile"]["page"]
         self.assertEqual(run(self.dash.show_page("lights")), {"page": page, "name": "Lights"})
@@ -518,9 +598,11 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(len(self.kept[-1]), 3)
         json.dumps(self.kept[-1])  # It can be stored.
         self.assertEqual(run(self.dash.undo())["tile"]["title"], "Other")
-        # The tile is back with a new number; the older steps name the old one.
-        self.refused(self.dash.undo(), "changed on the panel since")
-        self.assertEqual(self.panel.pages[0][0]["title"], "Other", "it stays")
+        # The tile is back with a new number, and the older steps know it.
+        self.assertNotEqual(self.panel.pages[0][0]["view_id"], lamp["id"])
+        self.assertEqual(run(self.dash.undo())["tile"]["title"], "Lamp")
+        self.assertEqual(run(self.dash.undo())["more_to_undo"], 0)
+        self.assertEqual(self.panel.pages[0], {})
 
     def test_undo_leaves_what_someone_else_changed(self):
         self.add(type="switch", entity_id="light.a")
