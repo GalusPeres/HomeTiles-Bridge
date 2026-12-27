@@ -71,7 +71,8 @@ get_dashboard:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
     page:
       name: Page
       description: The page's name or number; "Home" or 0 for the first one.
@@ -88,7 +89,8 @@ set_tile:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
     page:
       name: Page
       description: The page's name or number; Home without it.
@@ -160,7 +162,8 @@ move_tile:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
     tile:
       name: Tile
       description: The tile's number, from "Read the dashboard".
@@ -192,7 +195,8 @@ delete_tile:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
     tile:
       name: Tile
       description: The tile's number, from "Read the dashboard".
@@ -212,7 +216,8 @@ undo_dashboard_change:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
 
 export_dashboard:
   name: Export the dashboard
@@ -223,7 +228,8 @@ export_dashboard:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
 
 import_dashboard:
   name: Import a dashboard
@@ -234,7 +240,8 @@ import_dashboard:
       description: Not needed with only one panel.
       selector:
         device:
-          integration: tab5_lvgl
+          filter:
+            - integration: tab5_lvgl
     dashboard:
       name: Dashboard
       description: The exported file's content.

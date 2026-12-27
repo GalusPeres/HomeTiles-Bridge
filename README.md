@@ -106,6 +106,16 @@ Locks and alarm panels follow the rules of Home Assistant's own Google Assistant
 
 Fan tiles control on/off, speed, preset, oscillation and direction, each only when the entity supports it. Fans also remain selectable as switchable entities.
 
+### Pages and tiles from Home Assistant
+
+A panel on the direct connection with firmware v0.9.14 or newer can be set up from Home Assistant, by an assistant such as Claude or by actions in automations and scripts. The panel's Web Admin has to allow it once: **Settings > System > Security > Allow setup from Home Assistant**.
+
+- **Assistants:** the Bridge offers the set of AI tools **HomeTiles** to Home Assistant's [Model Context Protocol](https://www.home-assistant.io/integrations/mcp_server/) integration (`/api/mcp/hometiles`): read a page, the tile types, add, change, move and delete a tile, undo, and a screenshot. Only administrators can use it.
+- **Actions:** `tab5_lvgl.get_dashboard`, `set_tile`, `move_tile`, `delete_tile`, `undo_dashboard_change`, `export_dashboard` and `import_dashboard`.
+- **Screenshot:** a button and an image on the panel's device.
+
+[How to connect Claude](https://galusperes.github.io/HomeTiles/home-assistant/#assistant)
+
 ### Calendars
 
 Select them under **Calendars** in the entity configuration. A Calendar tile shows up to four of them. The Bridge reads their events with Home Assistant's `calendar.get_events` (the current month from a week before the 1st up to the two months after it) and publishes them retained on `ha_prefix/calendar/<object>/events`, in Home Assistant's local time: again when an event starts or ends, every 15 minutes (for edited future events and the new day), and on a snapshot. The list is bounded (96 events, 16 KB); when it has to drop events it drops the latest and shortens the window the panel shows, so a dropped day never looks free. Requires firmware with the Calendar tile; older firmware ignores the topic.
