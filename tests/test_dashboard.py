@@ -11,6 +11,7 @@ import ast
 import asyncio
 import json
 from pathlib import Path
+import random
 import re
 import unittest
 from urllib.parse import parse_qs
@@ -34,14 +35,16 @@ class FakePanel:
         self.next_id = 1
         self.asked = []
 
-    async def request(self, method, path, form=None):
+    async def request(self, method, path, form=None, tiles=None):
         form = {key: str(value) for key, value in (form or {}).items()}
         self.asked.append((method, path, form))
-        return getattr(self, (method + path).replace("/", "_"))(form)
+        ask = getattr(self, (method + path).replace("/", "_"))
+        return ask(form, [{key: str(value) for key, value in one.items()} for one in tiles]) if tiles else ask(form)
 
     def GET_api_dashboard(self, _form):
         return {"success": True, "model": "Test", "firmware": "v1", "cols": self.cols, "rows": self.rows,
-                "layout": "bar", "slots": 64, "changes": self.changes}
+                "layout": "bar", "slots": 64, "changes": self.changes,
+                **({"together": True} if self.together else {})}
 
     def GET_api_folders(self, _form):
         return [{"id": key, "name": name, "parent_id": parent} for key, (name, parent) in self.folders.items()]
@@ -58,8 +61,42 @@ class FakePanel:
                     for y in range(round(one["row"] * 2), round((one["row"] + one["span_h"]) * 2))}
         if tile["col"] + tile["span_w"] > self.cols or tile["row"] + tile["span_h"] > self.rows:
             return "Unsupported tile size"
+        if not self._looking:
+            return None
         return next(("Tile overlaps" for key, other in self.pages[page].items()
                      if key != index and cells(other) & cells(tile)), None)
+
+    together = True
+    shown = 0
+
+    # Several tiles into the page, looked at in the end, then all or none
+    # (web_admin_tiles.cpp handleSaveTilesTogether).
+    def POST_api_tiles_together(self, form, tiles):
+        page = int(form["folder"])
+        kept, self._looking = dict(self.pages[page]), False
+        try:
+            for number, one in enumerate(tiles):
+                assert int(one["folder"]) == page
+                here = self.pages[page].get(int(one["index"]))
+                said = ({"error": "A folder tile goes by itself"} if "4" == one["type"] or (here and here["type"] == 4)
+                        else self.POST_api_tiles(one))
+                if said.get("error"):
+                    self.pages[page] = kept
+                    return {"success": False, "error": said["error"], "tile": number}
+        finally:
+            self._looking = True
+        for number, one in enumerate(tiles):
+            tile = self.pages[page].get(int(one["index"]))
+            if tile and (wrong := self._overlaps(page, tile, int(one["index"]))):
+                self.pages[page] = kept
+                return {"success": False, "error": wrong, "tile": number}
+        return self.GET_api_tiles(form)
+
+    def POST_api_dashboard_show(self, form):
+        self.shown = int(form["folder"])
+        return {"success": True, "folder": self.shown}
+
+    _looking = True
 
     def POST_api_tiles(self, form):
         page, index, number = int(form["folder"]), int(form["index"]), int(form["type"])
@@ -75,7 +112,7 @@ class FakePanel:
                 "icon_colors": form.get("icon_colors", ""), "form": form,
                 "sensor_entity": next((form[key] for key in form if key.endswith("_entity")), ""),
                 "switch_style": form.get("switch_style", 0), "popup_open_mode": form.get("popup_open_mode", 1),
-                "key_code": int(form.get("media_volume", 0)) + 2 * int(form.get("media_more", 0)),
+                "key_code": int(form.get("key_code", 0)) or int(form.get("media_volume", 0)) + 2 * int(form.get("media_more", 0)),
                 **{key: float(form[key]) for key in ("col", "row", "span_w", "span_h")}}
         if refused := self._overlaps(page, tile, index):
             return {"success": False, "error": refused}
@@ -278,6 +315,159 @@ class DashboardTests(unittest.TestCase):
                               ({made["Weather"]: [0, 0, 3, 3]}, "no room for the tiles")):
             self.refused(self.dash.arrange_page(places), words)
         self.assertEqual(self.page_now(), before)
+
+    def posts(self, since):
+        return [one[1] for one in self.panel.asked[since:] if one[0] == "POST"]
+
+    def test_a_page_built_in_one_step(self):
+        made = self.the_users_page()
+        before = json.dumps(self.panel.pages[0], sort_keys=True)
+        asked, steps = len(self.panel.asked), len(self.dash.undo_steps)
+        said = run(self.dash.fill_page([
+            {"type": "power_flow", "options": {"home": "sensor.home"}, "position": [0, 0], "size": [2, 2]},
+            {"type": "weather", "entity": "weather.home", "title": "Weather", "position": [2, 0], "size": [1, 1]},
+            {"type": "sensor", "entity": "sensor.a", "title": "In", "size": [1, 0.5]},
+            {"type": "sensor", "entity": "sensor.b", "title": "Out", "size": [1, 0.5]},
+            {"tile": made["OBS"], "title": "Camera"}], replace=True))
+        self.assertEqual(self.posts(asked), ["/api/tiles/together"], "one save")
+        self.assertLessEqual(len(self.panel.asked) - asked, 4, "few questions")
+        self.assertEqual(self.page_now(), {"": [0, 0, 2, 2], "Weather": [2, 0, 1, 1], "In": [2, 1, 1, 0.5],
+                                           "Out": [2, 1.5, 1, 0.5], "Camera": [0, 2, 1, 1]})
+        self.assertEqual({tile["title"] for tile in said["deleted"]}, set(made) - {"OBS"})
+        self.assertEqual([tile["id"] for tile in said["tiles"] if tile["title"] == "Camera"], [made["OBS"]], "the same tile")
+        self.assertEqual(said["free"], [[1, 2, 2, 1]])
+        self.assertEqual(len(self.dash.undo_steps), steps + 1)
+        json.dumps(self.kept[-1])
+        run(self.dash.undo())
+        after = {tile["title"]: tile["form"] for tile in self.panel.pages[0].values()}
+        self.assertEqual(set(after), set(made))
+        was = {tile["title"]: tile["form"] for tile in json.loads(before).values()}
+        for title, form in after.items():
+            self.assertEqual({key: value for key, value in form.items() if key not in ("folder", "index")},
+                             {key: value for key, value in was[title].items() if key not in ("folder", "index")}, title)
+
+    def test_several_changes_leave_the_others(self):
+        made = self.the_users_page()
+        before, asked = self.page_now(), len(self.panel.asked)
+        # The weather to the left: whoever is in its way steps aside.
+        said = run(self.dash.fill_page([{"tile": made["Weather"], "position": [0, 1]}, {"tile": made["PV"], "title": "Sun"}]))
+        now = self.page_now()
+        self.assertEqual((now["Weather"], now["EG"], now["OBS"]), ([0, 1, 2, 2], [2, 1, 1, 1], [2, 2, 1, 1]))
+        self.assertIn("Sun", now)
+        self.assertEqual({one["title"]: one["position"] for one in said["also_moved"]}, {"EG": [2, 1], "OBS": [2, 2]})
+        self.assertEqual(self.posts(asked), ["/api/tiles/together"])
+        self.assertEqual({tile["view_id"] for tile in self.panel.pages[0].values()}, set(made.values()))
+        run(self.dash.undo())
+        self.assertEqual(self.page_now(), before)
+        # Two change places.
+        run(self.dash.fill_page([{"tile": made["Clock"], "position": [0, 1]}, {"tile": made["EG"], "position": [0, 0]}]))
+        self.assertEqual((self.page_now()["Clock"], self.page_now()["EG"]), ([0, 1, 1, 1], [0, 0, 1, 1]))
+        run(self.dash.undo())
+        self.assertEqual(self.page_now(), before)
+
+    def test_all_of_it_or_nothing(self):
+        made = self.the_users_page()
+        before, steps = json.dumps(self.panel.pages[0], sort_keys=True), len(self.dash.undo_steps)
+        lamp = {"type": "switch", "entity": "light.a", "title": "Lamp", "size": [1, 1]}
+        for tiles, replace, words in (
+                ([], False, ["tiles: a list"]), ([lamp], False, ["tiles[0] Lamp", "no room", "3 wide and 3 high"]),
+                ([lamp] * 10, True, ["tiles[9] Lamp", "no room"]), (["x"], True, ["tiles[0]", "an object"]),
+                ([lamp, {**lamp, "titel": "x"}], True, ["tiles[1] Lamp", "'titel'", "title"]),
+                ([{**lamp, "type": "lamp"}], True, ["no tile type"]), ([{"type": "climate"}], True, ["tiles[0]", "needs an entity"]),
+                ([{**lamp, "position": [0, 0]}, {**lamp, "title": "B", "position": [0, 0]}], True, ["tiles[0] Lamp and tiles[1] B"]),
+                ([{**lamp, "position": [2.5, 0]}], True, ["tiles[0] Lamp", "does not fit"]),
+                ([{"tile": 777, "title": "x"}], False, ["no tile 777"]),
+                ([{"tile": made["PV"]}, {"tile": made["PV"]}], False, ["in the list twice"]),
+                ([{**lamp, "options": {"layout": "round"}}], True, ["tiles[0] Lamp", "dimmer"])):
+            self.refused(self.dash.fill_page(tiles, replace=replace), *words)
+            self.assertEqual(json.dumps(self.panel.pages[0], sort_keys=True), before, words)
+        # What only the panel knows.
+        real = self.panel.POST_api_tiles
+        self.panel.POST_api_tiles = lambda form: {"error": "Unsupported tile size"} if form.get("title") == "B" else real(form)
+        self.refused(self.dash.fill_page([lamp, {**lamp, "title": "B"}], replace=True), "tiles[1] B", "does not fit the page")
+        self.panel.POST_api_tiles = real
+        self.assertEqual((json.dumps(self.panel.pages[0], sort_keys=True), len(self.dash.undo_steps)), (before, steps))
+        self.panel.together = False
+        self.refused(self.dash.fill_page([lamp], replace=True), "one tile at a time")
+
+    def test_tiles_that_lead_to_pages(self):
+        lights = run(self.dash.set_tile(type="folder", title="Lights", position=[0, 0]))["tile"]
+        self.add(page=lights["page"], type="switch", entity_id="light.a", title="A")
+        self.add(type="switch", entity_id="light.b", title="B", position=[1, 0])
+        asked = len(self.panel.asked)
+        # Its tile stays when the page is replaced, and makes room.
+        said = run(self.dash.fill_page([
+            {"type": "weather", "entity": "weather.a", "title": "W", "position": [0, 0], "size": [2, 2]},
+            {"type": "folder", "title": "House", "icon": "home"}, {"tile": lights["id"], "icon": "lamp"}], replace=True))
+        now = self.page_now()
+        self.assertEqual((now["W"], set(now)), ([0, 0, 2, 2], {"W", "Lights", "House"}))
+        self.assertEqual(self.posts(asked), ["/api/tiles/together", "/api/layouts", "/api/tiles/together", "/api/tiles", "/api/tiles"])
+        self.assertEqual(set(self.page_now(lights["page"])), {"A"}, "the page behind it is whole")
+        house = next(tile["page"] for tile in said["tiles"] if tile["title"] == "House")
+        self.assertIn(house, self.panel.pages)
+        run(self.dash.undo())
+        self.assertEqual(self.page_now(), {"Lights": [0, 0, 1, 1], "B": [1, 0, 1, 1]})
+        self.assertNotIn(house, self.panel.pages)
+        # Refused half way: the first half goes back too.
+        real = self.panel.POST_api_tiles
+        self.panel.POST_api_tiles = lambda form: {"error": "Folder create failed"} if form.get("title") == "House" else real(form)
+        self.refused(self.dash.fill_page([{"type": "switch", "entity": "light.c", "title": "C"}, {"type": "folder", "title": "House"}]),
+                     "tiles[1] House", "Folder create failed")
+        self.assertEqual(self.page_now(), {"Lights": [0, 0, 1, 1], "B": [1, 0, 1, 1]})
+
+    def test_random_pages_fit_and_go_back(self):
+        chance = random.Random(20261227)
+        kinds = [("switch", "light.a", [(1, 1), (1, 0.5), (2, 1)]), ("sensor", "sensor.a", [(1, 0.5), (1, 1), (2, 1), (1.5, 1)]),
+                 ("weather", "weather.a", [(2, 2), (1, 1)]), ("folder", None, [(1, 1), (1, 0.5)])]
+        done = refused = 0
+        for turn in range(400):
+            self.panel.cols, self.panel.rows = chance.choice([(3, 3), (6, 4), (3, 3.5)])
+            if turn % 8 == 0:
+                self.panel.pages, self.panel.folders = {0: {}}, {0: ("Home", 0)}
+            found = {tile["view_id"]: tile for tile in self.panel.pages[0].values()}
+            if any(tile["col"] + tile["span_w"] > self.panel.cols or tile["row"] + tile["span_h"] > self.panel.rows
+                   for tile in found.values()):
+                continue
+            tiles = []
+            for number in range(chance.randint(1, 7)):
+                kind, entity, sizes = chance.choice(kinds)
+                one = {"type": kind, "title": f"{turn}-{number}", "size": list(chance.choice(sizes)), **({"entity": entity} if entity else {})}
+                if found and chance.random() < 0.4:
+                    one = {"tile": found.pop(chance.choice(list(found)))["view_id"], "title": one["title"]}
+                if chance.random() < 0.5:
+                    one["position"] = [chance.randint(0, 5) / 2, chance.randint(0, 5) / 2]
+                tiles.append(one)
+            before = self.page_now()
+            try:
+                run(self.dash.fill_page(tiles, replace=chance.random() < 0.4))
+            except TILES.TileError:
+                refused += 1
+                self.assertEqual(self.page_now(), before)
+                continue
+            done += 1
+            for index, tile in self.panel.pages[0].items():
+                self.assertIsNone(self.panel._overlaps(0, tile, index))
+            self.assertLessEqual({one["title"] for one in tiles}, set(self.page_now()))
+            if chance.random() < 0.5:
+                run(self.dash.undo())
+                self.assertEqual(self.page_now(), before, tiles)
+        self.assertGreater(done, 80)
+        self.assertGreater(refused, 40)
+
+    def test_a_page_is_brought_up(self):
+        page = run(self.dash.set_tile(type="folder", title="Lights"))["tile"]["page"]
+        self.assertEqual(run(self.dash.show_page("lights")), {"page": page, "name": "Lights"})
+        self.assertEqual(self.panel.shown, page)
+        self.panel.POST_api_dashboard_show = lambda _form: {"success": False, "error": "A PIN keeps this page"}
+        self.refused(self.dash.show_page(page), "a PIN protects this page")
+
+    def test_a_tile_is_found_where_it_was(self):
+        for name in ("A", "B", "C"):
+            page = run(self.dash.set_tile(type="folder", title=name))["tile"]["page"]
+        lamp = self.add(page=page, type="switch", entity_id="light.a", title="Lamp")["id"]
+        asked = len(self.panel.asked)
+        self.add(tile=lamp, title="Lamp 2")
+        self.assertEqual(sum(one[1] == "/api/tiles" and "filled" in one[2] for one in self.panel.asked[asked:]), 1)
 
     def test_undo_leaves_tiles_someone_moved_since(self):
         made = self.the_users_page()

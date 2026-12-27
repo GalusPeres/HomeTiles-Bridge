@@ -100,14 +100,16 @@ class PanelRemote:
         broker = link_broker(self.hass)
         return bool(broker is not None and broker.publish(command_topic(self._base), text.encode()))
 
-    async def _async_ask(self, method: str, path: str, form: Mapping[str, Any] | None = None):
+    async def _async_ask(self, method: str, path: str, form: Mapping[str, Any] | None = None,
+                         tiles_: list[Mapping[str, Any]] | None = None):
         try:
-            return await self._link.request(method, path, form)
+            return await self._link.request(method, path, form, tiles_)
         except DashboardLinkError as error:
             raise DashboardError(f"{self.name}: {_NO_ANSWER.get(error.code, error.code)}") from None
 
-    async def _async_request(self, method: str, path: str, form: Mapping[str, Any] | None = None) -> Any:
-        answer = await self._async_ask(method, path, form)
+    async def _async_request(self, method: str, path: str, form: Mapping[str, Any] | None = None,
+                             tiles_: list[Mapping[str, Any]] | None = None) -> Any:
+        answer = await self._async_ask(method, path, form, tiles_)
         try:
             said = answer.json()
         except DashboardLinkError:
@@ -220,6 +222,10 @@ class PanelRemote:
         # The same switch on the panel as for its pages.
         await self.dashboard.changes_allowed()
         platform, state = here
+        if name == "page_shown" and (page := self._page_named(value, state.attributes)) is not None:
+            before = settings.read(platform, state.state, state.attributes)
+            shown = await self.dashboard.show_page(page)
+            return {"done": "changed", "setting": name, "before": before, "value": shown["name"], "page": shown["page"]}
         action, data = settings.action(name, platform, state.attributes, value)
         before = settings.read(platform, state.state, state.attributes)
         await self.hass.services.async_call(platform, action, {"entity_id": state.entity_id, **data}, blocking=True,
@@ -227,6 +233,22 @@ class PanelRemote:
         now = self.hass.states.get(state.entity_id)
         return {"done": "changed", "setting": name, "before": before,
                 "value": settings.read(platform, now.state, now.attributes) if now else None}
+
+    @staticmethod
+    def _page_named(value: Any, attributes: Mapping[str, Any]) -> Any:
+        """The page a value of page_shown means, by its long name, short name or
+        number; None for the screensaver and a tile's popup. A page opens the
+        direct way: the select's own is refused while the panel's list of
+        views is new, as after every changed tile."""
+        said = str(value).strip()
+        for target, label in (attributes.get("view_targets") or {}).items():
+            if str(label).casefold() == said.casefold():
+                return target.removeprefix("folder:") if target.startswith("folder:") else 0 if target == "home" else None
+        # A long name of a tile or a page the list does not have yet.
+        long = re.search(r" \[([a-z]+):(\d+)\]$", said)
+        if long:
+            return long.group(2) if long.group(1) == "f" else None
+        return None if said.casefold() == "screensaver" else said
 
     def _not_released(self, entity_id: str) -> str:
         return (f"{self.name} may not use {entity_id} yet: release it under the HomeTiles Bridge > {self.name} > "

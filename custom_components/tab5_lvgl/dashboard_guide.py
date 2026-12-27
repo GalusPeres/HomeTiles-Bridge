@@ -15,7 +15,8 @@ place and size, and the free areas.
 2. Find the entities the user means (hometiles__find_entities). Search with one or two words of their name or room. If \
 several fit, ask.
 3. For a tile type you have not used yet, look up its options (hometiles__tile_types).
-4. Make the change. A tile that gets a new place or grows pushes the ones in its way aside, as when the user drags it; the \
+4. Make the change. For a new page, or more than two tiles of one page, make one list and send it in one step \
+(hometiles__fill_page): one tile after the other takes the panel seconds for each. A tile that gets a new place or grows pushes the ones in its way aside, as when the user drags it; the \
 answer names them. Several new places on one page go in one step (hometiles__arrange_page). If the panel refuses, the \
 answer says why and where there is room.
 5. Say in a sentence what changed. hometiles__undo takes back the last change, again and again.
@@ -44,8 +45,8 @@ stand out.
 - A page is full when it is full. Make another page (a folder tile) instead of squeezing tiles.
 - The look itself, fonts, spacing and colors of the panel, is the same everywhere and not yours to set.
 
-You do not see the panel. hometiles__screenshot gives the address of a picture of what it shows now, for programs that can \
-open addresses in the user's home network; the setting page_shown opens another page before.
+You do not see the panel. hometiles__screenshot gives the address of a picture, for programs that can open addresses in the \
+user's home network; with a page it turns the panel to that page first.
 """
 
 PANEL = "The panel's name; not needed with only one"
@@ -73,6 +74,15 @@ TOOLS: dict[str, tuple[str, str, dict[str, str], bool]] = {
          "position": "[column, row]", "size": "[width, height]",
          "options": "The type's options, as hometiles__tile_types names them", "colors": "Colors and rules, as "
          "hometiles__tile_types names them; only if asked for"}, True),
+    "hometiles__fill_page": (
+        "Fill a page", "Adds and changes several tiles of a page in one step: much faster than one by one, all of it or "
+        "nothing, and one undo takes it back. The answer has the page's tiles.",
+        {"panel": PANEL, "page": PAGE,
+         "tiles": "A list. Each entry has the words of hometiles__set_tile (type, entity, title, icon, position, size, "
+         "options, colors); with \"tile\" it changes that tile, without it is a new one. Entries without a position take "
+         "the first free places in their order",
+         "replace": "true: the page's tiles that are not in the list are deleted, except the ones that lead to pages. "
+         "Ask the user before. Without it they stay, or step aside"}, True),
     "hometiles__move_tile": (
         "Move a tile", "To another place on its page, or to another page; it keeps all its settings. Tiles in its way step "
         "aside to the nearest free place, also on a full page. Without a position it takes the first free place there.",
@@ -100,6 +110,7 @@ TOOLS: dict[str, tuple[str, str, dict[str, str], bool]] = {
         "before; undo does not know settings.",
         {"panel": PANEL, "setting": "Its name, for example night_mode", "value": "The new value"}, True),
     "hometiles__screenshot": (
-        "Take a screenshot", "Takes a picture of what the panel shows now and answers with its address, valid for a few "
-        "minutes.", {"panel": PANEL}, False),
+        "Take a screenshot", "Takes a picture of what the panel shows and answers with its address, valid for a few "
+        "minutes. With a page it turns the panel to it first and waits until it shows.",
+        {"panel": PANEL, "page": "The page's name or number; without it, what the panel shows now"}, False),
 }

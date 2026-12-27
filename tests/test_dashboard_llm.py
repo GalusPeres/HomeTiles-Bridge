@@ -259,6 +259,12 @@ class ToolTests(unittest.TestCase):
         for places in ({number: [0, 0]}, f'{{"{number}": [2, 0, 3, 2]}}'):
             self.assertEqual(call("hometiles__arrange_page", places=places)["done"], "arranged")
         self.assertEqual(call("hometiles__read_page")["tiles"][0]["position"], [2, 0])
+        lamps = [{"type": "switch", "entity": "light.a", "title": "A"}, {"type": "switch", "entity": "light.b", "title": "B"}]
+        for tiles, replace in ((lamps, True), (json.dumps(lamps), "false"), (lamps, "True")):
+            self.assertEqual(call("hometiles__fill_page", tiles=tiles, replace=replace)["done"], "filled")
+        self.assertEqual([tile["title"] for tile in call("hometiles__read_page")["tiles"]], ["A", "B"])
+        with self.assertRaises(HomeAssistantError):
+            call("hometiles__fill_page", page="Home")
         call("hometiles__find_entities", query="couch")
         call("hometiles__find_entities", type="switch")
         self.assertEqual(call("hometiles__panel_settings")["brightness"]["value"], 40)
@@ -326,9 +332,11 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(call("hometiles__read_page")["name"], "Home")
         call("hometiles__find_entities")
         for name in ("hometiles__set_tile", "hometiles__move_tile", "hometiles__delete_tile", "hometiles__undo",
-                     "hometiles__arrange_page", "hometiles__change_setting"):
+                     "hometiles__arrange_page", "hometiles__change_setting", "hometiles__fill_page"):
             with self.assertRaises(Unauthorized):
                 call(name)
+        with self.assertRaises(Unauthorized):
+            call("hometiles__screenshot", page="Home")  # It turns the panel to that page.
         self.assertFalse([one for one in self.panel.asked if one[0] == "POST"])
 
 

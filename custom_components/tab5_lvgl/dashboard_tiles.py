@@ -815,6 +815,27 @@ def apply(form: Form, name: str, *, title: Any = None, icon: Any = None, entity_
     return form
 
 
+PLACE = ("col", "row", "span_w", "span_h")
+
+
+def edited(tile: Tile, name: str | None, columns: float, rows: float, **changes: Any) -> tuple[Form, Form, str]:
+    """A tile's form as it is, with these changes, and its type then."""
+    old_name = NAMES.get(tile["type"], "")
+    old_form, name = form_of(tile), name or old_name
+    form = old_form
+    if name != old_name:
+        # Another type starts anew, in the same place with the same name.
+        form = {**new_form(name), **{key: old_form[key] for key in ("title", "icon_name", *PLACE)}}
+        changes.setdefault("size", [max(float(form["span_w"]), KINDS[name].least[0]),
+                                    max(float(form["span_h"]), KINDS[name].least[1])])
+    form = apply(form, name, **changes)
+    if changes.get("size") is not None and changes.get("position") is None:
+        # Larger at the edge: it grows to the other side.
+        for start, span, most in (("col", "span_w", columns), ("row", "span_h", rows)):
+            form[start] = f"{max(0.0, min(float(form[start]), most - float(form[span]))):g}"
+    return old_form, form, name
+
+
 def _pair(name: str, value: Any) -> tuple[float, float]:
     try:
         first, second = (float(part) for part in value)

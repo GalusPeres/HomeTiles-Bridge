@@ -8,7 +8,8 @@ MQTT broker.
 
 - ``{base}/cmnd/dashboard``: Bridge to panel, not retained, JSON
   ``{"v": 1, "id": "<16 hex>", "m": "GET"|"POST", "p": "/api/tiles", "q": "folder=0&index=3"}``;
-  ``q`` is the form, URL encoded.
+  ``q`` is the form, URL encoded; ``"t"``, for several tiles of a page with
+  one save, a form for each, a line each.
 - ``{base}/stat/dashboard/<id>``: panel to Bridge, not retained:
   ``"<status> <content type>\\n"`` and the answer's bytes, JSON or a JPEG.
 
@@ -71,9 +72,14 @@ def answer_prefix(base_topic: str) -> str:
     return f"{base_topic}/stat/{LEAF}"
 
 
-def build_request(request_id: str, method: str, path: str, form: Mapping[str, Any] | None = None) -> str:
-    text = json.dumps({"v": VERSION, "id": request_id, "m": method, "p": path,
-                       "q": urlencode({key: str(value) for key, value in (form or {}).items()})}, separators=(",", ":"))
+def _encoded(form: Mapping[str, Any] | None) -> str:
+    return urlencode({key: str(value) for key, value in (form or {}).items()})
+
+
+def build_request(request_id: str, method: str, path: str, form: Mapping[str, Any] | None = None,
+                  tiles: list[Mapping[str, Any]] | None = None) -> str:
+    text = json.dumps({"v": VERSION, "id": request_id, "m": method, "p": path, "q": _encoded(form),
+                       **({"t": "\n".join(map(_encoded, tiles))} if tiles else {})}, separators=(",", ":"))
     if len(text) > MAX_REQUEST:
         raise DashboardLinkError("too_large")
     return text
@@ -99,10 +105,11 @@ class DashboardLink:
         self._lock = asyncio.Lock()
         self._waiting: dict[str, asyncio.Future[Answer]] = {}
 
-    async def request(self, method: str, path: str, form: Mapping[str, Any] | None = None) -> Answer:
+    async def request(self, method: str, path: str, form: Mapping[str, Any] | None = None,
+                      tiles: list[Mapping[str, Any]] | None = None) -> Answer:
         async with self._lock:
             request_id = self._id_factory()
-            text = build_request(request_id, method, path, form)
+            text = build_request(request_id, method, path, form, tiles)
             future: asyncio.Future[Answer] = asyncio.get_running_loop().create_future()
             self._waiting[request_id] = future
             try:

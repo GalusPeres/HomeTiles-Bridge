@@ -40,7 +40,9 @@ class Session:
             if asked["p"] == "/api/screenshot":
                 said = b"200 image/jpeg\n" + JPEG
             else:
-                body = await self.panel.request(asked["m"], asked["p"], dict(parse_qsl(asked["q"], keep_blank_values=True)))
+                body = await self.panel.request(asked["m"], asked["p"], *(
+                    [dict(parse_qsl(asked["q"], keep_blank_values=True))]
+                    + ([[dict(parse_qsl(one, keep_blank_values=True)) for one in asked["t"].split("\n")]] if "t" in asked else [])))
                 status = 409 if isinstance(body, dict) and body.get("success") is False else 200
                 said = f"{status} application/json\n".encode() + json.dumps(body).encode()
             self.broker.panel_publish(self, f"hometiles/stat/dashboard/{asked['id']}", said, False)
@@ -164,6 +166,22 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.broker.detach(self.session)
         await self.refused(self.remote.dashboard.read_page(), "Kitchen panel", "not connected")
 
+    async def test_several_tiles_over_the_link(self):
+        # Line breaks and every sign in a title stay in their own tile.
+        titles = ["A\nB & c=ä", "50 % \"x\"", "+1"]
+        said = await self.remote.dashboard.fill_page([{"type": "switch", "entity": "light.lamp", "title": title} for title in titles])
+        self.assertEqual([tile["title"] for tile in said["tiles"]], titles)
+        self.assertEqual([one[3] for one in self.session.seen if one[2] == "POST"], ["/api/tiles/together"])
+        await self.refused(self.remote.dashboard.fill_page([{"type": "switch", "entity": "light.none", "title": "Gone"}]),
+                           "tiles[0] Gone", "light.none is not in Home Assistant")
+        # The largest page there is fits into one message.
+        self.fake.cols, self.fake.rows, self.fake.pages = 8, 4, {0: {}}
+        many = [{"type": "sensor", "entity": "sensor.power", "title": f"A long title of tile {n}", "size": [1, 0.5],
+                 "colors": {"icon_color": "#FF9800", "number_colors": {"min": 0, "max": 100, "blend": True, "stops": [
+                     {"from": 0, "color": "#42A5F5"}, {"from": 50, "color": "#66BB6A"}, {"from": 80, "color": "#EF5350"}]}}}
+                for n in range(64)]
+        self.assertEqual(len((await self.remote.dashboard.fill_page(many))["tiles"]), 64)
+
     async def test_undo_survives_a_restart(self):
         await self.remote.dashboard.set_tile(type="switch", entity_id="light.lamp")
         await self.remote.async_stop()
@@ -223,7 +241,10 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         there = {one.entity_id: one for one in (
             state("light.p_brightness", "on", brightness=128), state("switch.p_standby", "off"),
             state("select.p_night", "dim", options=["normal", "dim", "off"]), state("time.p_start", "22:00:00"),
-            state("number.p_night", "5", min=1, max=100), state("select.p_view", "Home", options=["Home", "Beleuchtung"]),
+            state("number.p_night", "5", min=1, max=100),
+            state("select.p_view", "Home", options=["Home", "Screensaver", "Home / Licht [f:7]", "Home / Lamp [t:12]"],
+                  view_targets={"home": "Home", "screensaver": "Screensaver", "folder:7": "Home / Licht [f:7]",
+                                "tile:12": "Home / Lamp [t:12]"}),
             state("light.p_saver", "unavailable"))}
         self.hass.own = {("light", "ABC_display_brightness_light"): "light.p_brightness", ("switch", "ABC_display_sleep"): "switch.p_standby",
                          ("select", "ABC_night_mode"): "select.p_night", ("time", "ABC_night_start"): "time.p_start",
@@ -248,15 +269,25 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         change = self.remote.async_change_setting
         self.assertEqual(await change("night_mode", "OFF"), {"done": "changed", "setting": "night_mode", "before": "dim", "value": "off"})
         for name, value in (("brightness", "30%"), ("standby", "True"), ("night_start", "21:30"), ("night_brightness", 8),
-                            ("page_shown", "beleuchtung")):
+                            ("page_shown", "home / lamp [t:12]"), ("page_shown", "Screensaver")):
             await change(name, value)
         self.assertEqual(done[1:], [
             ("light", "turn_on", {"entity_id": "light.p_brightness", "brightness_pct": 30}),
             ("switch", "turn_on", {"entity_id": "switch.p_standby"}),
             ("time", "set_value", {"entity_id": "time.p_start", "time": "21:30:00"}),
             ("number", "set_value", {"entity_id": "number.p_night", "value": 8.0}),
-            ("select", "select_option", {"entity_id": "select.p_view", "option": "Beleuchtung"})])
+            ("select", "select_option", {"entity_id": "select.p_view", "option": "Home / Lamp [t:12]"}),
+            ("select", "select_option", {"entity_id": "select.p_view", "option": "Screensaver"})])
         done.clear()
+        # A page opens the direct way: by its number, its name, its long name,
+        # also one the list does not have yet.
+        self.fake.folders |= {7: ("Licht", 0), 8: ("New", 0)}
+        for value, page in (("Home / Licht [f:7]", 7), ("home", 0), ("licht", 7), (8, 8), ("Home / New [f:8]", 8), ("0", 0)):
+            self.fake.shown = None
+            self.assertEqual((await change("page_shown", value))["page"], page)
+            self.assertEqual(self.fake.shown, page)
+        await self.refused(change("page_shown", "Attic"), "there is no page 'Attic'", "Licht (7)")
+        self.assertEqual(done, [])
         for name, value, words in (("brightness", 0, "1 to 100"), ("brightness", "bright", "1 to 100"), ("night_mode", "loud", "normal, dim, off"),
                                    ("night_start", "late", "HH:MM"), ("standby", "maybe", "true or false"),
                                    ("microphone", "off", "no setting"), ("theme", "dark", "there are: brightness")):

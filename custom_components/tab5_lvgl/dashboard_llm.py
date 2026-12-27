@@ -43,7 +43,8 @@ vol = getattr(llm, "probatio", None) or llm.vol
 
 def _parameters(names: dict[str, str], required: tuple[str, ...] = ()) -> Any:
     kinds = {"tile": vol.Coerce(int), "position": [vol.Coerce(float)], "size": [vol.Coerce(float)],
-             "options": selector.ObjectSelector(), "colors": selector.ObjectSelector(), "places": selector.ObjectSelector()}
+             "options": selector.ObjectSelector(), "colors": selector.ObjectSelector(), "places": selector.ObjectSelector(),
+             "tiles": [selector.ObjectSelector()], "replace": bool}
     return vol.Schema({(vol.Required if name in required else vol.Optional)(name, description=about): kinds.get(name, str)
                        for name, about in names.items()})
 
@@ -93,6 +94,11 @@ async def _arrange_page(hass: HomeAssistant, args: dict) -> dict:
     return await find_panel(hass, args.get("panel")).dashboard.arrange_page(args["places"], page=args.get("page"))
 
 
+async def _fill_page(hass: HomeAssistant, args: dict) -> dict:
+    return await find_panel(hass, args.get("panel")).dashboard.fill_page(
+        args["tiles"], page=args.get("page"), replace=args.get("replace", False))
+
+
 async def _find_entities(hass: HomeAssistant, args: dict) -> dict:
     return await find_panel(hass, args.get("panel")).async_find_entities(args.get("query") or "", args.get("type") or None)
 
@@ -107,9 +113,10 @@ async def _change_setting(hass: HomeAssistant, args: dict) -> dict:
 
 async def _screenshot(hass: HomeAssistant, args: dict) -> dict:
     remote = find_panel(hass, args.get("panel"))
+    shown = await remote.dashboard.show_page(args["page"]) if args.get("page") else {}
     picture = await remote.async_take_screenshot()
     address = screenshot_address(hass, remote)
-    return {"bytes": len(picture), **({"address": address, "valid_minutes": int(SCREENSHOT_VALID.total_seconds() // 60)}
+    return {**shown, "bytes": len(picture), **({"address": address, "valid_minutes": int(SCREENSHOT_VALID.total_seconds() // 60)}
                                       if address else {"problem": "the screenshot entity is switched off in Home Assistant"})}
 
 
@@ -142,6 +149,7 @@ _CALLS: dict[str, tuple[Callable, tuple[str, ...]]] = {
     "hometiles__read_page": (_read_page, ()),
     "hometiles__tile_types": (_tile_types, ()),
     "hometiles__set_tile": (_set_tile, ()),
+    "hometiles__fill_page": (_fill_page, ("tiles",)),
     "hometiles__move_tile": (_move_tile, ("tile",)),
     "hometiles__arrange_page": (_arrange_page, ("places",)),
     "hometiles__delete_tile": (_delete_tile, ("tile",)),
@@ -161,9 +169,9 @@ def _opened(args: dict[str, Any]) -> dict[str, Any]:
     for name, value in args.items():
         if value is None:
             continue
-        if name in ("position", "size", "options", "colors", "places") and isinstance(value, str):
+        if name in ("position", "size", "options", "colors", "places", "tiles", "replace") and isinstance(value, str):
             try:
-                value = json.loads(value)
+                value = json.loads(value.lower() if name == "replace" else value)
             except ValueError:
                 raise tiles.TileError(f"{name}: {value!r} is no JSON") from None
         elif name in ("page", "to_page", "panel", "value") and not isinstance(value, str):
@@ -188,8 +196,12 @@ class DashboardTool(llm.Tool):
                                            open_world=False)
         self._changes = changes
 
+    def _changing(self, args: dict[str, Any]) -> bool:
+        """A screenshot of a page that is not shown turns the panel to it."""
+        return self._changes or (self.name == "hometiles__screenshot" and bool(args.get("page")))
+
     async def async_call(self, hass: HomeAssistant, tool_input: llm.ToolInput, llm_context: llm.LLMContext) -> Any:
-        if self._changes:
+        if self._changing(tool_input.tool_args):
             await async_require_admin(hass, llm_context.context)
         try:
             said = await self._call(hass, self.parameters(_opened(tool_input.tool_args)))
