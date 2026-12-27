@@ -213,6 +213,11 @@ class PanelDashboard:
             raise DashboardError(_REASONS["Changes from Home Assistant are switched off"])
         return info
 
+    async def changes_allowed(self) -> None:
+        """Refused unless the panel takes changes from Home Assistant."""
+        async with self._lock:
+            await self._allowed()
+
     async def _post(self, path: str, form: Mapping[str, Any]) -> dict:
         answer = await self._request("POST", path, form)
         if not isinstance(answer, dict) or not answer.get("success"):

@@ -12,14 +12,22 @@ their pages for the user. The panel shows every change at once.
 How to work:
 1. Read the page first (hometiles__read_page). Without a page it is Home. Its answer names every tile with its number, \
 place and size, and the free areas.
-2. Find the entities the user means among Home Assistant's. If several fit, ask.
+2. Find the entities the user means (hometiles__find_entities). Search with one or two words of their name or room. If \
+several fit, ask.
 3. For a tile type you have not used yet, look up its options (hometiles__tile_types).
-4. Make the change, one tile at a time. If the panel refuses, the answer says why and where there is room: try another \
-place or size.
+4. Make the change. A tile that gets a new place or grows pushes the ones in its way aside, as when the user drags it; the \
+answer names them. Several new places on one page go in one step (hometiles__arrange_page). If the panel refuses, the \
+answer says why and where there is room.
 5. Say in a sentence what changed. hometiles__undo takes back the last change, again and again.
 
 Change only what was asked for. Never delete or rebuild a page to change a part of it. Before you delete more than one \
 tile or replace a page, ask.
+
+What people say and what it is here:
+- "with a slider", "with a bar", "to dim": the switch tile's option layout "dimmer". "only a button": "icon_button".
+- "filled", "colored", "in color": the color option fill. "Wider", "larger", "over the whole width": the size.
+- "like the other one", "all of them like that": read that tile and take over its options, colors and size.
+- "darker", "turn it off at night", "the other way up": the panel's settings (hometiles__panel_settings), not a tile.
 
 Places and sizes are in cells: [column, row] from the top left, starting at 0, [width, height], in steps of 0.5.
 
@@ -36,8 +44,8 @@ stand out.
 - A page is full when it is full. Make another page (a folder tile) instead of squeezing tiles.
 - The look itself, fonts, spacing and colors of the panel, is the same everywhere and not yours to set.
 
-You do not see the panel. hometiles__screenshot gives the address of a picture, for programs that can open addresses in \
-the user's home network.
+You do not see the panel. hometiles__screenshot gives the address of a picture of what it shows now, for programs that can \
+open addresses in the user's home network; the setting page_shown opens another page before.
 """
 
 PANEL = "The panel's name; not needed with only one"
@@ -66,15 +74,32 @@ TOOLS: dict[str, tuple[str, str, dict[str, str], bool]] = {
          "options": "The type's options, as hometiles__tile_types names them", "colors": "Colors and rules, as "
          "hometiles__tile_types names them; only if asked for"}, True),
     "hometiles__move_tile": (
-        "Move a tile", "To another place on its page, or to another page; it keeps all its settings. Without a position "
-        "it takes the first free place there.",
+        "Move a tile", "To another place on its page, or to another page; it keeps all its settings. Tiles in its way step "
+        "aside to the nearest free place, also on a full page. Without a position it takes the first free place there.",
         {"panel": PANEL, "tile": TILE, "to_page": "The page it goes to; leave it out to stay on its page",
          "position": "[column, row]"}, True),
+    "hometiles__arrange_page": (
+        "Arrange a page", "New places, and sizes, for several tiles of a page in one step, which one undo takes back. Tiles "
+        "that are not named stay, or step aside.",
+        {"panel": PANEL, "page": PAGE, "places": "The tiles' numbers with their places, [column, row] or [column, row, "
+         "width, height], for example {\"12\": [0, 0], \"14\": [1, 0, 2, 1]}"}, True),
     "hometiles__delete_tile": (
         "Delete a tile", "Takes a tile off its page. A folder whose page still has tiles is not deleted.",
         {"panel": PANEL, "tile": TILE}, True),
     "hometiles__undo": ("Undo", "Takes back the last change made with these tools.", {"panel": PANEL}, True),
+    "hometiles__find_entities": (
+        "Find entities", "Home Assistant's entities a tile of this panel may use, with name, area and device, but not "
+        "their state. All words have to be in name, id, area or device.",
+        {"panel": PANEL, "query": "One or two words, for example \"couch\" or \"kitchen temperature\"",
+         "type": "Only entities for this tile type (hometiles__tile_types)"}, False),
+    "hometiles__panel_settings": (
+        "The panel's settings", "Brightness, standby, screensaver, theme, rotation, night mode and the page it shows: the "
+        "value now and what each takes.", {"panel": PANEL}, False),
+    "hometiles__change_setting": (
+        "Change a panel setting", "Sets one of the settings hometiles__panel_settings names. The answer has the value "
+        "before; undo does not know settings.",
+        {"panel": PANEL, "setting": "Its name, for example night_mode", "value": "The new value"}, True),
     "hometiles__screenshot": (
-        "Take a screenshot", "Takes a picture of what the panel shows now and answers with its address in the home "
-        "network, valid for a few minutes.", {"panel": PANEL}, False),
+        "Take a screenshot", "Takes a picture of what the panel shows now and answers with its address, valid for a few "
+        "minutes.", {"panel": PANEL}, False),
 }

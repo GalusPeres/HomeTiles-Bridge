@@ -43,7 +43,7 @@ vol = getattr(llm, "probatio", None) or llm.vol
 
 def _parameters(names: dict[str, str], required: tuple[str, ...] = ()) -> Any:
     kinds = {"tile": vol.Coerce(int), "position": [vol.Coerce(float)], "size": [vol.Coerce(float)],
-             "options": selector.ObjectSelector(), "colors": selector.ObjectSelector()}
+             "options": selector.ObjectSelector(), "colors": selector.ObjectSelector(), "places": selector.ObjectSelector()}
     return vol.Schema({(vol.Required if name in required else vol.Optional)(name, description=about): kinds.get(name, str)
                        for name, about in names.items()})
 
@@ -89,6 +89,22 @@ async def _undo(hass: HomeAssistant, args: dict) -> dict:
     return await find_panel(hass, args.get("panel")).dashboard.undo()
 
 
+async def _arrange_page(hass: HomeAssistant, args: dict) -> dict:
+    return await find_panel(hass, args.get("panel")).dashboard.arrange_page(args["places"], page=args.get("page"))
+
+
+async def _find_entities(hass: HomeAssistant, args: dict) -> dict:
+    return await find_panel(hass, args.get("panel")).async_find_entities(args.get("query") or "", args.get("type") or None)
+
+
+async def _panel_settings(hass: HomeAssistant, args: dict) -> dict:
+    return find_panel(hass, args.get("panel")).settings()
+
+
+async def _change_setting(hass: HomeAssistant, args: dict) -> dict:
+    return await find_panel(hass, args.get("panel")).async_change_setting(args["setting"], args["value"])
+
+
 async def _screenshot(hass: HomeAssistant, args: dict) -> dict:
     remote = find_panel(hass, args.get("panel"))
     picture = await remote.async_take_screenshot()
@@ -98,8 +114,12 @@ async def _screenshot(hass: HomeAssistant, args: dict) -> dict:
 
 
 def screenshot_address(hass: HomeAssistant, remote: PanelRemote) -> str | None:
-    """The image entity's address, signed so that it opens without a login."""
+    """The image entity's address, signed so that it opens without a login: at
+    the address the assistant uses for Home Assistant itself. The one Home
+    Assistant names can be the one from outside, where a guard before it
+    refused the picture (user 2026-12-27)."""
     from homeassistant.components.http.auth import async_sign_path
+    from homeassistant.helpers.http import current_request
     from homeassistant.helpers.network import NoURLAvailableError, get_url
 
     registry = er.async_get(hass)
@@ -109,6 +129,8 @@ def screenshot_address(hass: HomeAssistant, remote: PanelRemote) -> str | None:
     if entity is None:
         return None
     path = async_sign_path(hass, f"/api/image_proxy/{entity}", SCREENSHOT_VALID)
+    if (request := current_request.get()) is not None:
+        return f"{request.url.origin()}{path}"
     try:
         return get_url(hass, prefer_external=False) + path
     except NoURLAvailableError:
@@ -121,8 +143,12 @@ _CALLS: dict[str, tuple[Callable, tuple[str, ...]]] = {
     "hometiles__tile_types": (_tile_types, ()),
     "hometiles__set_tile": (_set_tile, ()),
     "hometiles__move_tile": (_move_tile, ("tile",)),
+    "hometiles__arrange_page": (_arrange_page, ("places",)),
     "hometiles__delete_tile": (_delete_tile, ("tile",)),
     "hometiles__undo": (_undo, ()),
+    "hometiles__find_entities": (_find_entities, ()),
+    "hometiles__panel_settings": (_panel_settings, ()),
+    "hometiles__change_setting": (_change_setting, ("setting", "value")),
     "hometiles__screenshot": (_screenshot, ()),
 }
 
@@ -135,12 +161,12 @@ def _opened(args: dict[str, Any]) -> dict[str, Any]:
     for name, value in args.items():
         if value is None:
             continue
-        if name in ("position", "size", "options", "colors") and isinstance(value, str):
+        if name in ("position", "size", "options", "colors", "places") and isinstance(value, str):
             try:
                 value = json.loads(value)
             except ValueError:
                 raise tiles.TileError(f"{name}: {value!r} is no JSON") from None
-        elif name in ("page", "to_page", "panel") and not isinstance(value, str):
+        elif name in ("page", "to_page", "panel", "value") and not isinstance(value, str):
             value = str(value)
         said[name] = value
     return said

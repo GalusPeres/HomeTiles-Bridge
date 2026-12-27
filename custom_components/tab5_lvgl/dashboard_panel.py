@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 import logging
+import re
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -18,10 +19,12 @@ from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from . import dashboard_settings as settings
 from . import dashboard_tiles as tiles
 from .const import DOMAIN
 from .dashboard import DashboardError, PanelDashboard
 from .dashboard_link import DashboardLink, DashboardLinkError, answer_prefix, command_topic
+from .device_helpers import entry_device_id
 from .entity_search import LIST_DOMAINS
 from .link_mqtt import link_broker
 
@@ -35,6 +38,8 @@ _NO_ANSWER = {
 }
 # The image entity's unique id is the panel's with this.
 SCREENSHOT_UNIQUE_ID_SUFFIX = "_screenshot"
+# As many entities a search answers with.
+MOST_FOUND = 40
 # Tiles that act on their own (a lock opens): only behind a Web Admin password.
 _NEEDS_PASSWORD = ("lock", "alarm_panel")
 
@@ -137,6 +142,91 @@ class PanelRemote:
         if any(entity_id in bridge._released_for_list(key) for key in lists):
             return None
         return self._not_released(entity_id)
+
+    async def async_find_entities(self, query: str = "", type: str | None = None) -> dict[str, Any]:
+        """The entities whose name, id, area or device has these words: of one
+        tile type, or of all. Only those a tile of this panel may use."""
+        if type is not None and type not in tiles.KINDS:
+            raise tiles.TileError(f"no tile type {type!r}; there are: " + ", ".join(tiles.catalogue()))
+        bridge = self._bridge
+        secured = bool(bridge._panel_secured())
+        if type == "energy":
+            found = await bridge._energy_search_entries(secured)
+        else:
+            kinds = [tiles.KINDS[type]] if type else [kind for kind in tiles.KINDS.values() if not kind.built_in]
+            domains = {domain for kind in kinds for domain in kind.takes}
+            if type and not domains:
+                raise tiles.TileError(f"a {type} tile takes no entity")
+            if secured:
+                ids = [state.entity_id for state in self.hass.states.async_all(sorted(domains))]
+            else:
+                ids = [entity for key, takes in LIST_DOMAINS.items() if domains & set(takes)
+                       for entity in bridge._released_for_list(key) if entity.split(".", 1)[0] in domains]
+            found = bridge._search_entries(dict.fromkeys(ids))
+        words = [word for word in re.split(r"[\W_]+", str(query or "").casefold()) if word]
+
+        def rank(entry: Mapping[str, Any]) -> tuple[int, str]:
+            name = str(entry.get("t") or "").casefold()
+            own = [word for word in re.split(r"[\W_]+", name) if word]
+            return (0 if own == words else 1 if all(word in own for word in words) else 2 if all(word in name for word in words) else 3,
+                    name)
+
+        hits = sorted((entry for entry in found if all(
+            word in " ".join(str(entry.get(part) or "") for part in ("t", "v", "a", "d")).casefold() for word in words)), key=rank)
+        said: dict[str, Any] = {"entities": [self._described(entry) for entry in hits[:MOST_FOUND]]}
+        if len(hits) > MOST_FOUND:
+            said["more"] = f"{len(hits) - MOST_FOUND} more; say more words or a tile type"
+        if not hits and not secured:
+            said["note"] = (f"{self.name} has no Web Admin password: only the entities released to it under the HomeTiles "
+                            "Bridge are searched")
+        return said
+
+    def _described(self, entry: Mapping[str, Any]) -> dict[str, Any]:
+        """What tells one entity from another. Its state is not part of it."""
+        state = self.hass.states.get(entry["v"])
+        attributes = getattr(state, "attributes", None) or {}
+        said = {"entity": entry["v"], "name": entry.get("t"), "area": entry.get("a"), "device": entry.get("d"),
+                "unit": attributes.get("unit_of_measurement"), "kind": attributes.get("device_class")}
+        if said["device"] == said["name"]:
+            del said["device"]
+        return {key: str(value) for key, value in said.items() if value}
+
+    # The panel's own settings ------------------------------------------------------
+
+    def _setting(self, name: str) -> tuple[str, Any] | None:
+        """The setting's platform and state, None when this panel does not have it."""
+        from homeassistant.helpers import entity_registry as er
+
+        registry = er.async_get(self.hass)
+        for platform, suffix in settings.SETTINGS[name].entities:
+            entity_id = registry.async_get_entity_id(platform, DOMAIN, entry_device_id(self.entry) + suffix)
+            state = self.hass.states.get(entity_id) if entity_id else None
+            if state is not None:
+                return platform, state
+        return None
+
+    def settings(self) -> dict[str, Any]:
+        said = {}
+        for name, setting in settings.SETTINGS.items():
+            if here := self._setting(name):
+                platform, state = here
+                said[name] = {"value": settings.read(platform, state.state, state.attributes), "about": setting.about,
+                              "takes": settings.allowed(platform, state.attributes)}
+        return said
+
+    async def async_change_setting(self, name: str, value: Any, context: Any = None) -> dict[str, Any]:
+        if name not in settings.SETTINGS or (here := self._setting(name)) is None:
+            raise DashboardError(f"{self.name} has no setting {name!r}; there are: " + ", ".join(self.settings()))
+        # The same switch on the panel as for its pages.
+        await self.dashboard.changes_allowed()
+        platform, state = here
+        action, data = settings.action(name, platform, state.attributes, value)
+        before = settings.read(platform, state.state, state.attributes)
+        await self.hass.services.async_call(platform, action, {"entity_id": state.entity_id, **data}, blocking=True,
+                                            context=context)
+        now = self.hass.states.get(state.entity_id)
+        return {"done": "changed", "setting": name, "before": before,
+                "value": settings.read(platform, now.state, now.attributes) if now else None}
 
     def _not_released(self, entity_id: str) -> str:
         return (f"{self.name} may not use {entity_id} yet: release it under the HomeTiles Bridge > {self.name} > "

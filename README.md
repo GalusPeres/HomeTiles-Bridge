@@ -111,7 +111,7 @@ Fan tiles control on/off, speed, preset, oscillation and direction, each only wh
 
 A panel on the direct connection with firmware v0.9.14 or newer can be set up from Home Assistant, by an assistant such as Claude or by actions in automations and scripts. The panel's Web Admin has to allow it once: **Settings > System > Security > Allow setup from Home Assistant**.
 
-- **Assistants:** the Bridge offers the set of AI tools **HomeTiles** to Home Assistant's [Model Context Protocol](https://www.home-assistant.io/integrations/mcp_server/) integration (`/api/mcp/hometiles`): read a page, the tile types, add, change, move and delete a tile, undo, and a screenshot. Only administrators can use it.
+- **Assistants:** the Bridge offers the set of AI tools **HomeTiles** to Home Assistant's [Model Context Protocol](https://www.home-assistant.io/integrations/mcp_server/) integration (`/api/mcp/hometiles`): read a page, the tile types, find entities, add, change, move and delete a tile, arrange a page, undo, the panel's own settings such as brightness and night mode, and a screenshot. Tiles in the way of a new place step aside, as in the Web Admin. Only administrators can use it.
 - **Actions:** `tab5_lvgl.get_dashboard`, `set_tile`, `move_tile`, `delete_tile`, `undo_dashboard_change`, `export_dashboard` and `import_dashboard`.
 - **Screenshot:** a button and an image on the panel's device.
 

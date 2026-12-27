@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 import sys
 import types
 import unittest
@@ -82,6 +83,8 @@ def modules(broker):
                 config_entries={"e1"}) if key == "device-1" else None),
             async_entries_for_config_entry=lambda registry, entry_id: [types.SimpleNamespace(name_by_user="Küche")]),
             config_validation=module("cv", string=str, positive_int=int, ensure_list=list)),
+        "homeassistant.helpers.entity_registry": module("er", async_get=lambda hass: types.SimpleNamespace(
+            async_get_entity_id=lambda platform, domain, unique_id: hass.own.get((platform, unique_id)))),
         "homeassistant.helpers.storage": module("storage", Store=Store),
         "homeassistant.helpers.entity": module("entity", EntityCategory=types.SimpleNamespace(DIAGNOSTIC="diagnostic")),
         "homeassistant.components": module("components", __path__=[]),
@@ -179,6 +182,98 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         await self.refused(add("energy", "sensor.gas"), "may not use sensor.gas yet")
         self.released = {"switches": ["light.lamp"]}
         await add("switch", "light.lamp")
+
+    async def test_entities_are_found_by_what_people_call_them(self):
+        def state(entity, name, **attributes):
+            return types.SimpleNamespace(entity_id=entity, name=name, attributes=attributes, state="on")
+        there = {one.entity_id: one for one in (
+            state("light.deckenlampe_couch", "Deckenlampe Couch"), state("light.couch", "Couch"),
+            state("light.stehlampe", "Stehlampe"), state("scene.tv", "TV"), state("person.anna", "Anna"),
+            state("sensor.couch", "Temperatur", unit_of_measurement="°C", device_class="temperature"),
+            *(state(f"light.spot_{n}", f"Spot {n}") for n in range(60)))}
+        areas = {"light.stehlampe": "Couch-Ecke", "sensor.couch": "Wohnzimmer"}
+        self.hass.states = types.SimpleNamespace(
+            get=there.get, async_all=lambda domains: [one for one in there.values() if one.entity_id.split(".")[0] in domains])
+        self.bridge._search_entries = lambda ids: [{"v": one, "t": there[one].name, "a": areas.get(one, ""), "d": ""} for one in ids]
+
+        async def names(*what):
+            return [one["entity"] for one in (await self.remote.async_find_entities(*what))["entities"]]
+        self.assertEqual(await names("Couch-Deckenlampe"), ["light.deckenlampe_couch"], "in any order")
+        self.assertEqual(await names("couch", "switch"), ["light.couch", "light.deckenlampe_couch", "light.stehlampe"],
+                         "the name itself first, the area last")
+        self.assertEqual((await self.remote.async_find_entities("temperatur"))["entities"],
+                         [{"entity": "sensor.couch", "name": "Temperatur", "area": "Wohnzimmer", "unit": "°C", "kind": "temperature"}])
+        self.assertEqual(await names("tv", "button"), ["scene.tv"])
+        self.assertEqual(await names("anna"), [], "nothing a tile takes")
+        self.assertEqual(await names("", "energy"), ["sensor.kwh", "sensor.gas"])
+        many = await self.remote.async_find_entities("spot")
+        self.assertEqual((len(many["entities"]), many["more"][:7]), (40, "20 more"))
+        for wrong, words in (("lamp", "no tile type"), ("clock", "takes no entity")):
+            await self.refused(self.remote.async_find_entities("", wrong), words)
+        # Without a Web Admin password only what was released, and it says so.
+        self.secured = False
+        self.released = {"switches": ["light.couch"]}
+        self.assertEqual(await names("couch"), ["light.couch"])
+        self.assertIn("no Web Admin password", (await self.remote.async_find_entities("stehlampe"))["note"])
+        self.assertEqual(await names("", "energy"), ["sensor.kwh"])
+
+    async def test_the_panels_own_settings(self):
+        def state(entity, value, **attributes):
+            return types.SimpleNamespace(entity_id=entity, state=value, attributes=attributes)
+        there = {one.entity_id: one for one in (
+            state("light.p_brightness", "on", brightness=128), state("switch.p_standby", "off"),
+            state("select.p_night", "dim", options=["normal", "dim", "off"]), state("time.p_start", "22:00:00"),
+            state("number.p_night", "5", min=1, max=100), state("select.p_view", "Home", options=["Home", "Beleuchtung"]),
+            state("light.p_saver", "unavailable"))}
+        self.hass.own = {("light", "ABC_display_brightness_light"): "light.p_brightness", ("switch", "ABC_display_sleep"): "switch.p_standby",
+                         ("select", "ABC_night_mode"): "select.p_night", ("time", "ABC_night_start"): "time.p_start",
+                         ("number", "ABC_night_brightness"): "number.p_night", ("select", "ABC_view"): "select.p_view",
+                         ("light", "ABC_screensaver_brightness_light"): "light.p_saver",
+                         ("switch", "ABC_microphone"): "switch.p_microphone"}
+        self.hass.states = types.SimpleNamespace(get=there.get)
+        done = []
+
+        async def call(domain, name, data, blocking, context):
+            self.assertTrue(blocking)
+            done.append((domain, name, data))
+            if name == "select_option":
+                there[data["entity_id"]].state = data["option"]
+        self.hass.services.async_call = call
+        said = self.remote.settings()
+        self.assertEqual({name: one["value"] for name, one in said.items()}, {
+            "brightness": 50, "screensaver_brightness": None, "standby": False, "night_mode": "dim", "night_start": "22:00",
+            "night_brightness": 5, "page_shown": "Home"})
+        self.assertEqual((said["night_mode"]["takes"], said["night_brightness"]["takes"]), (["normal", "dim", "off"], "1 to 100"))
+        json.dumps(said)
+        change = self.remote.async_change_setting
+        self.assertEqual(await change("night_mode", "OFF"), {"done": "changed", "setting": "night_mode", "before": "dim", "value": "off"})
+        for name, value in (("brightness", "30%"), ("standby", "True"), ("night_start", "21:30"), ("night_brightness", 8),
+                            ("page_shown", "beleuchtung")):
+            await change(name, value)
+        self.assertEqual(done[1:], [
+            ("light", "turn_on", {"entity_id": "light.p_brightness", "brightness_pct": 30}),
+            ("switch", "turn_on", {"entity_id": "switch.p_standby"}),
+            ("time", "set_value", {"entity_id": "time.p_start", "time": "21:30:00"}),
+            ("number", "set_value", {"entity_id": "number.p_night", "value": 8.0}),
+            ("select", "select_option", {"entity_id": "select.p_view", "option": "Beleuchtung"})])
+        done.clear()
+        for name, value, words in (("brightness", 0, "1 to 100"), ("brightness", "bright", "1 to 100"), ("night_mode", "loud", "normal, dim, off"),
+                                   ("night_start", "late", "HH:MM"), ("standby", "maybe", "true or false"),
+                                   ("microphone", "off", "no setting"), ("theme", "dark", "there are: brightness")):
+            await self.refused(change(name, value), words)
+        # The panel's switch counts for its settings too.
+        self.fake.changes = False
+        await self.refused(change("brightness", 40), "Settings > System > Security")
+        self.assertEqual(done, [])
+
+    async def test_every_setting_is_one_of_the_bridges_entities(self):
+        settings = test_link_protocol.load_link_module("dashboard_settings").SETTINGS
+        root = Path(test_link_protocol.__file__).resolve().parents[1] / "custom_components/tab5_lvgl"
+        for name, setting in settings.items():
+            for platform, suffix in setting.entities:
+                source = (root / f"{platform}.py").read_text(encoding="utf-8")
+                self.assertTrue(f"{suffix}\"" in source or f'"{suffix[1:]}"' in source, f"{name}: {platform} {suffix}")
+        self.assertFalse([name for name in settings if "microphone" in name or "camera" in name or "relay" in name])
 
     async def test_a_panel_by_name_device_or_alone(self):
         find = lambda said=None: self.module.find_panel(self.hass, said)

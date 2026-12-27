@@ -169,7 +169,8 @@ class NightModeTest(unittest.TestCase):
         scope = {"PLATFORMS": ["select"], "ASSIST_PLATFORMS": ["assist_satellite", "number"], "MESSAGE_PLATFORMS": ["notify"],
                  "INPUT_PLATFORMS": ["event"], "NIGHT_PLATFORMS": ["time"], "LOCAL_IO_LED": "led", "List": list,
                  "ConfigEntry": object, "entry_local_io": lambda entry: entry["io"],
-                 "merged_capabilities_data": lambda entry: entry, "supports": caps.supports}
+                 "merged_capabilities_data": lambda entry: entry, "supports": caps.supports,
+                 "dashboard_reachable": lambda entry: False}
         exec(compile("from __future__ import annotations\n" + body, "__init__.py", "exec"), scope)
         platforms = lambda capabilities, io=(): scope["entry_platforms"]({"capabilities": capabilities, "io": list(io)})
         self.assertEqual(platforms({}), ["select"])

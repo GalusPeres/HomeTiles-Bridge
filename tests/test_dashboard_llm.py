@@ -177,7 +177,18 @@ class ToolTests(unittest.TestCase):
         modules = home_assistant(new)
         load = test_link_protocol.load_link_module
         dashboard = load("dashboard")
-        remote = types.SimpleNamespace(name="Kitchen", dashboard=dashboard.PanelDashboard(self.panel.request))
+        self.asked = []
+
+        async def find_entities(query, type_):
+            self.asked.append((query, type_))
+            return {"entities": []}
+
+        async def change_setting(name, value):
+            self.asked.append((name, value))
+            return {"done": "changed"}
+        remote = types.SimpleNamespace(name="Kitchen", dashboard=dashboard.PanelDashboard(self.panel.request),
+                                       async_find_entities=find_entities, settings=lambda: {"brightness": {"value": 40}},
+                                       async_change_setting=change_setting)
 
         def find(_hass, said=None):
             if said not in (None, "", "Kitchen"):
@@ -244,6 +255,59 @@ class ToolTests(unittest.TestCase):
         self.assertEqual((made["tile"]["position"], made["tile"]["options"]), ([0, 1], {"volume": True}))
         self.assertEqual(call("hometiles__move_tile", tile=str(made["tile"]["id"]), position=[1.0, 1])["tile"]["position"], [1, 1])
         self.assertEqual(call("hometiles__read_page", page=0)["name"], "Home")
+        number = str(made["tile"]["id"])
+        for places in ({number: [0, 0]}, f'{{"{number}": [2, 0, 3, 2]}}'):
+            self.assertEqual(call("hometiles__arrange_page", places=places)["done"], "arranged")
+        self.assertEqual(call("hometiles__read_page")["tiles"][0]["position"], [2, 0])
+        call("hometiles__find_entities", query="couch")
+        call("hometiles__find_entities", type="switch")
+        self.assertEqual(call("hometiles__panel_settings")["brightness"]["value"], 40)
+        for value in (30, True, "22:00"):
+            call("hometiles__change_setting", setting="x", value=value)
+        self.assertEqual(self.asked, [("couch", None), ("", "switch"), ("x", "30"), ("x", "True"), ("x", "22:00")])
+
+    def test_the_screenshots_address_is_the_one_the_assistant_uses(self):
+        modules = home_assistant(True)
+
+        def module(name, **what):
+            made = types.ModuleType(name)
+            made.__dict__.update(what)
+            return made
+
+        class NoURLAvailableError(Exception):
+            pass
+        request = {"now": None, "own": "https://home.example"}
+
+        def get_url(_hass, prefer_external):
+            self.assertFalse(prefer_external)
+            if request["own"] is None:
+                raise NoURLAvailableError
+            return request["own"]
+        entities = [types.SimpleNamespace(entity_id="image.s3", domain="image", unique_id="ABC_screenshot", disabled=False)]
+        registry = modules["homeassistant.helpers.entity_registry"]
+        registry.async_get, registry.async_entries_for_config_entry = lambda _hass: None, lambda _registry, _entry: entities
+        modules |= {
+            "homeassistant.components": module("c", __path__=[]), "homeassistant.components.http": module("h", __path__=[]),
+            "homeassistant.components.http.auth": module("a", async_sign_path=lambda _hass, path, valid: f"{path}?authSig=x"),
+            "homeassistant.helpers.http": module("hh", current_request=types.SimpleNamespace(get=lambda: request["now"])),
+            "homeassistant.helpers.network": module("n", NoURLAvailableError=NoURLAvailableError, get_url=get_url)}
+        self.tools(True)
+        package = test_link_protocol.PACKAGE
+        panel_module = module(f"{package}.dashboard_panel", SCREENSHOT_UNIQUE_ID_SUFFIX="_screenshot", PanelRemote=object,
+                              find_panel=None, panel_remotes=None, async_require_admin=None, as_home_assistant_error=None)
+        modules[panel_module.__name__] = panel_module
+        with patch.dict(sys.modules, modules):
+            sys.modules.pop(f"{package}.dashboard_llm", None)
+            tools = test_link_protocol.load_link_module("dashboard_llm")
+            address = lambda: tools.screenshot_address(None, types.SimpleNamespace(entry=types.SimpleNamespace(entry_id="e1")))
+            path = "/api/image_proxy/image.s3?authSig=x"
+            self.assertEqual(address(), "https://home.example" + path)
+            request["now"] = types.SimpleNamespace(url=types.SimpleNamespace(origin=lambda: "http://homeassistant.local:8123"))
+            self.assertEqual(address(), "http://homeassistant.local:8123" + path)
+            request["now"] = request["own"] = None
+            self.assertEqual(address(), path)
+            entities.clear()
+            self.assertIsNone(address())
 
     def test_refusals_say_why(self):
         _, call = self.tools(True)
@@ -260,7 +324,9 @@ class ToolTests(unittest.TestCase):
     def test_only_an_administrator_changes_something(self):
         _, call = self.tools(False, admin=False)
         self.assertEqual(call("hometiles__read_page")["name"], "Home")
-        for name in ("hometiles__set_tile", "hometiles__move_tile", "hometiles__delete_tile", "hometiles__undo"):
+        call("hometiles__find_entities")
+        for name in ("hometiles__set_tile", "hometiles__move_tile", "hometiles__delete_tile", "hometiles__undo",
+                     "hometiles__arrange_page", "hometiles__change_setting"):
             with self.assertRaises(Unauthorized):
                 call(name)
         self.assertFalse([one for one in self.panel.asked if one[0] == "POST"])

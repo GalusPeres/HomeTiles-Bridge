@@ -353,8 +353,9 @@ KINDS: dict[str, Kind] = {
         "more_calendars": _calendar_more(), "popup": popup()}),
     "switch": Kind(5, "Lights with a dimmer, sockets, helpers, automations. A light shows its own color.",
                    "switch_entity", "switches", options={
-                       "layout": choice("layout", "switch_style", "automatic: a dimmer for lights that dim, else a switch. "
-                                        "icon_button: no bar, the whole tile is the button",
+                       "layout": choice("layout", "switch_style", "dimmer: with a slider for the brightness. switch: with a "
+                                        "bar that turns on and off. automatic: a dimmer for lights that dim, else a switch. "
+                                        "icon_button: no slider, the whole tile is the button",
                                         {"automatic": "3", "dimmer": "2", "switch": "1", "icon_button": "0"}),
                        "orientation": UPRIGHT, "value_size": VALUE_SIZE, "popup": popup()}),
     "cover": Kind(19, "Blinds, curtains, garage doors with their position.", "cover_entity", "covers",
