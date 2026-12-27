@@ -655,6 +655,37 @@ class LinkTests(unittest.TestCase):
                 run(made[0].request("GET", "/api/folders"))
             self.assertEqual(caught.exception.code, code)
 
+    def test_a_lost_answer_is_asked_for_again(self):
+        def losing(lost, knows=False, method="POST", offline=()):
+            sent, done = [], []
+
+            async def publish(text):
+                sent.append(json.loads(text))
+                if len(sent) in offline:
+                    return False
+                if sent[-1]["id"] not in done:
+                    done.append(sent[-1]["id"])
+                if len(sent) > lost:
+                    for _ in range(2):  # The late one comes too.
+                        asyncio.get_running_loop().call_soon(
+                            link.answered, f"b/stat/dashboard/{sent[-1]['id']}", b'200 application/json\n{"n":%d}' % len(sent))
+                return True
+            link = LINK.DashboardLink(publish, timeout_s=0.3, again_s=0.02)
+            link.knows_again = knows
+            return run(link.request(method, "/api/tiles", {"index": 3})), sent, done
+        answer, sent, done = losing(2, method="GET")
+        self.assertEqual((answer.json(), len(sent), len(done)), ({"n": 3}, 3, 1), "the same question")
+        self.assertEqual(sent[0], sent[2])
+        self.assertEqual(len(losing(1, knows=True)[1]), 2)
+        self.assertEqual(len(losing(2, knows=True, offline=(2,))[1]), 3, "away for a moment")
+        # A change goes once, unless the panel knows it by its id.
+        with self.assertRaises(LINK.DashboardLinkError) as caught:
+            losing(1)
+        self.assertEqual(caught.exception.code, "timeout")
+        with self.assertRaises(LINK.DashboardLinkError):
+            losing(99, method="GET")
+        self.assertLess(LINK.AGAIN_S * 3, LINK.TIMEOUT_S)
+
     def test_an_answer_nobody_waits_for(self):
         link, _ = self.link()
         self.assertFalse(link.answered("b/stat/dashboard/" + "0" * 16, b"200 a/b\n"))

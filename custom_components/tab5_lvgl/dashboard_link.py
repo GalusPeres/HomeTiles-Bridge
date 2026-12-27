@@ -10,6 +10,8 @@ MQTT broker.
   ``{"v": 1, "id": "<16 hex>", "m": "GET"|"POST", "p": "/api/tiles", "q": "folder=0&index=3"}``;
   ``q`` is the form, URL encoded; ``"t"``, for several tiles of a page with
   one save, a form for each, a line each.
+  The same id again is the same question: a panel that says so (``resend`` in
+  ``/api/dashboard``) answers it once more and does nothing twice.
 - ``{base}/stat/dashboard/<id>``: panel to Bridge, not retained:
   ``"<status> <content type>\\n"`` and the answer's bytes, JSON or a JPEG.
 
@@ -33,6 +35,10 @@ VERSION = 1
 MAX_ANSWER = 2 * 1024 * 1024
 MAX_REQUEST = 60_000
 TIMEOUT_S = 20.0
+# Without an answer the same question goes again after this long. A message can
+# get lost on its way through the panel, seldom but after a start or a save; it
+# cost the whole twenty seconds then (Guition S3, measured 2026-12-27).
+AGAIN_S = 3.0
 
 _ID = re.compile(r"[0-9a-f]{16}\Z")
 _HEAD = re.compile(rb"([1-5][0-9]{2}) ([a-z]+/[a-z0-9.+-]+)(?:;[^\n]*)?\n")
@@ -98,9 +104,13 @@ class DashboardLink:
     """Asks one panel, one question at a time: the panel answers them in turn."""
 
     def __init__(self, publish: Callable[[str], Awaitable[bool]], *, timeout_s: float = TIMEOUT_S,
-                 id_factory: Callable[[], str] = lambda: secrets.token_hex(8)) -> None:
+                 again_s: float = AGAIN_S, id_factory: Callable[[], str] = lambda: secrets.token_hex(8)) -> None:
         self._publish = publish
         self._timeout_s = timeout_s
+        self._again_s = again_s
+        # The panel knows a question it had already. Until then only reading
+        # may go again.
+        self.knows_again = False
         self._id_factory = id_factory
         self._lock = asyncio.Lock()
         self._waiting: dict[str, asyncio.Future[Answer]] = {}
@@ -115,8 +125,12 @@ class DashboardLink:
             try:
                 if not await self._publish(text):
                     raise DashboardLinkError("offline")
+                wait_s = self._again_s if method == "GET" or self.knows_again else self._timeout_s
                 async with asyncio.timeout(self._timeout_s):
-                    return await future
+                    while not (await asyncio.wait((future,), timeout=wait_s))[0]:
+                        # Offline now: it may be back for the next one.
+                        await self._publish(text)
+                    return future.result()
             except TimeoutError:
                 raise DashboardLinkError("timeout") from None
             finally:

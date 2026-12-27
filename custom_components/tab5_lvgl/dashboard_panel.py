@@ -114,6 +114,8 @@ class PanelRemote:
             said = answer.json()
         except DashboardLinkError:
             raise DashboardError(f"{self.name}: {_NO_ANSWER['invalid']}") from None
+        if path == "/api/dashboard" and isinstance(said, dict):
+            self._link.knows_again = said.get("resend") is True
         if not answer.ok and method == "GET":
             raise DashboardError(f"{self.name}: {said.get('error', answer.status) if isinstance(said, dict) else answer.status}")
         return said

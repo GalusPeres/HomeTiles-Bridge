@@ -166,6 +166,19 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.broker.detach(self.session)
         await self.refused(self.remote.dashboard.read_page(), "Kitchen panel", "not connected")
 
+    async def test_the_panel_says_whether_it_knows_a_question(self):
+        link = self.remote._link
+        self.assertFalse(link.knows_again)
+        await self.remote.dashboard.overview()
+        self.assertFalse(link.knows_again, "older firmware")
+        real = self.fake.GET_api_dashboard
+        self.fake.GET_api_dashboard = lambda form: {**real(form), "resend": True, "last": "18 tiles: save=400 ms"}
+        self.assertEqual((await self.remote.dashboard.overview())["last_change"], "18 tiles: save=400 ms")
+        self.assertTrue(link.knows_again)
+        self.fake.GET_api_dashboard = real  # Another firmware after an update.
+        await self.remote.dashboard.overview()
+        self.assertFalse(link.knows_again)
+
     async def test_several_tiles_over_the_link(self):
         # Line breaks and every sign in a title stay in their own tile.
         titles = ["A\nB & c=ä", "50 % \"x\"", "+1"]

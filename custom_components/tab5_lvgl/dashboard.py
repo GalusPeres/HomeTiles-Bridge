@@ -165,6 +165,8 @@ class PanelDashboard:
                 "layout": {"bar": "landscape with a head bar", "portrait": "upright with a head bar"}.get(
                     info.get("layout"), "landscape without a head bar"),
                 "changes_allowed": info.get("changes") is True,
+                # Test builds: what the last change of a page took on the panel.
+                **({"last_change": info["last"]} if info.get("last") else {}),
                 "pages": [{"page": folder["id"], "name": folder["name"],
                            **({} if folder["id"] == HOME else {"inside": folder["parent_id"]})} for folder in folders]}
 
