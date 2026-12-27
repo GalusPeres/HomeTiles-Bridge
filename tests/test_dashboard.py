@@ -19,6 +19,7 @@ from test_link_protocol import load_link_module
 
 TILES = load_link_module("dashboard_tiles")
 DASH = load_link_module("dashboard")
+ROOM = load_link_module("dashboard_room")
 LINK = load_link_module("dashboard_link")
 GUIDE = load_link_module("dashboard_guide")
 BACKUP = load_link_module("dashboard_backup")
@@ -86,6 +87,42 @@ class FakePanel:
         self.pages[page][index] = tile
         return {"success": True, "view_id": tile["view_id"]}
 
+    # The places of all tiles of a page, as the panel stores them per layout:
+    # whoever is not named leaves it.
+    layout = "bar"
+
+    def GET_api_layouts(self, _form):
+        def places(tile):
+            return [tile[key] for key in ("col", "row", "span_w", "span_h")]
+        shown = {str(page): {str(tile["view_id"]): places(tile) for tile in found.values() if not tile.get("layout_hidden")}
+                 for page, found in self.pages.items()}
+        return {"success": True, "active": self.layout,
+                "classic": {str(page): [[index, tile["view_id"], *places(tile)] for index, tile in found.items()]
+                            for page, found in self.pages.items()},
+                "places": {"bar": shown if self.layout == "bar" else {}, "portrait": {},
+                           "classic_parked": {"0": {"98": [9, 9, 1, 1]}}}}
+
+    def POST_api_layouts(self, form):
+        asked = json.loads(form["plain"])
+        assert asked["layout"] == self.layout
+        for page, places in asked["folders"].items():
+            tiles = self.pages[int(page)]
+            rects = {}
+            for index, tile in tiles.items():
+                if str(tile["view_id"]) not in places:
+                    if tile["type"] == 4:
+                        return {"success": False, "error": "Folder without place"}
+                    continue
+                rects[index] = dict(zip(("col", "row", "span_w", "span_h"), places[str(tile["view_id"])]))
+            kept = {index: {**tile, **rects.get(index, {})} for index, tile in tiles.items()}
+            self.pages[int(page)] = {index: kept[index] for index in rects}
+            wrong = next((said for index in rects if (said := self._overlaps(int(page), kept[index], index))), None)
+            self.pages[int(page)] = tiles if wrong else {
+                index: {**tile, "layout_hidden": index not in rects} for index, tile in kept.items()}
+            if wrong:
+                return {"success": False, "error": wrong}
+        return {"success": True}
+
     def _new_id(self):
         self.next_id += 1
         return self.next_id
@@ -142,13 +179,113 @@ class DashboardTests(unittest.TestCase):
 
     def test_places_are_checked_and_room_is_named(self):
         self.add(type="switch", entity_id="light.a", size=[2, 2])
-        self.refused(self.dash.set_tile(type="switch", entity_id="light.b", position=[1, 1]),
-                     "another tile is in the way", "[2, 0, 4, 4]")
         self.refused(self.dash.set_tile(type="switch", entity_id="light.b", position=[5.5, 0]), "6 wide and 4 high")
         self.refused(self.dash.set_tile(type="media", entity_id="media_player.a", size=[4, 4]), "at most 3x3")
         self.refused(self.dash.set_tile(type="weather", entity_id="weather.a", size=[2, 0.5]), "at least 1 wide and 1 high")
         self.refused(self.dash.set_tile(type="switch", entity_id="light.b", position=[0.3, 0]), "steps of 0.5")
         self.assertEqual(len(self.panel.pages[0]), 1, "nothing half made")
+        for _ in range(3):
+            self.add(type="media", entity_id="media_player.a", size=[3, 2])
+        self.refused(self.dash.move_tile(self.panel.pages[0][1]["view_id"], position=[0, 1]),
+                     "no room for the tiles in its way", "6 wide and 4 high")
+
+    def page_now(self, page=0):
+        return {tile["title"]: [tile[key] for key in ("col", "row", "span_w", "span_h")]
+                for tile in self.panel.pages[page].values() if not tile.get("layout_hidden")}
+
+    def the_users_page(self):
+        """The Guition S3's Home (user 2026-12-27): full, half heights, the
+        weather was to go to the left."""
+        self.panel.cols = self.panel.rows = 3
+        made = {}
+        for name, kind, entity, place in (
+                ("Clock", "clock", None, [0, 0, 1, 1]), ("PV", "sensor", "sensor.pv", [1, 0, 1, 0.5]),
+                ("Water", "sensor", "sensor.water", [2, 0, 1, 0.5]), ("Load", "sensor", "sensor.load", [1, 0.5, 1, 0.5]),
+                ("OG", "sensor", "sensor.og", [2, 0.5, 1, 0.5]), ("EG", "sensor", "sensor.eg", [0, 1, 1, 1]),
+                ("Weather", "weather", "weather.home", [1, 1, 2, 2]), ("OBS", "camera", "camera.obs", [0, 2, 1, 1])):
+            made[name] = self.add(type=kind, title=name, position=place[:2], size=place[2:],
+                                  **({"entity_id": entity} if entity else {}))["id"]
+        return made
+
+    def test_the_tiles_in_the_way_step_aside(self):
+        for self.panel.layout in ("bar", "classic"):
+            self.panel.pages = {0: {}}
+            made = self.the_users_page()
+            before, asked = self.page_now(), len(self.panel.asked)
+            said = run(self.dash.move_tile(made["Weather"], position=[0, 1]))
+            after = {**before, "Weather": [0, 1, 2, 2], "EG": [2, 1, 1, 1], "OBS": [2, 2, 1, 1]}
+            self.assertEqual(self.page_now(), after)
+            self.assertEqual({one["title"]: one["position"] for one in said["also_moved"]}, {"EG": [2, 1], "OBS": [2, 2]})
+            changes = [one[1] for one in self.panel.asked[asked:] if one[0] == "POST"]
+            self.assertEqual(changes, ["/api/layouts"], "one save, one new picture")
+            json.dumps(self.kept[-1])
+            run(self.dash.undo())
+            self.assertEqual(self.page_now(), before, "one step back")
+            self.assertEqual({tile["view_id"] for tile in self.panel.pages[0].values()}, set(made.values()), "the same tiles")
+        self.assertNotIn("98", str(self.page_now()), "what lies beside the page stays there")
+
+    def test_a_tile_grows_and_the_others_make_room(self):
+        for name, place in (("A", [0, 0]), ("B", [1, 0]), ("C", [5, 0])):
+            self.add(type="switch", entity_id="light." + name.lower(), title=name, position=place)
+        first = self.panel.pages[0][0]["view_id"]
+        self.add(tile=first, size=[2, 1])
+        self.assertEqual((self.page_now()["A"], self.page_now()["B"]), ([0, 0, 2, 1], [0, 1, 1, 1]))
+        run(self.dash.undo())
+        self.assertEqual((self.page_now()["A"], self.page_now()["B"]), ([0, 0, 1, 1], [1, 0, 1, 1]))
+        # With another setting in the same change, and one step back for both.
+        self.add(tile=first, size=[2, 1], title="AA", options={"layout": "dimmer"})
+        self.assertEqual((self.page_now()["AA"], self.page_now()["B"]), ([0, 0, 2, 1], [0, 1, 1, 1]))
+        self.assertEqual(self.panel.pages[0][0]["form"]["switch_style"], "2")
+        run(self.dash.undo())
+        self.assertEqual((self.page_now()["A"], self.page_now()["B"]), ([0, 0, 1, 1], [1, 0, 1, 1]))
+        # At the right edge it grows to the left.
+        self.assertEqual(self.add(tile=self.panel.pages[0][2]["view_id"], size=[2, 1])["position"], [4, 0])
+
+    def test_a_new_tile_and_one_from_another_page(self):
+        self.add(type="switch", entity_id="light.a", title="A")
+        self.add(type="switch", entity_id="light.b", title="B", position=[0, 0])
+        self.assertEqual(self.page_now(), {"B": [0, 0, 1, 1], "A": [1, 0, 1, 1]})
+        run(self.dash.undo())
+        self.assertEqual(self.page_now(), {"A": [0, 0, 1, 1]})
+        page = run(self.dash.set_tile(type="folder", title="Lights"))["tile"]["page"]
+        lamp = self.add(page=page, type="switch", entity_id="light.c", title="C")["id"]
+        run(self.dash.move_tile(lamp, to_page=0, position=[0, 0]))
+        self.assertEqual(self.page_now(), {"C": [0, 0, 1, 1], "A": [0, 1, 1, 1], "Lights": [1, 0, 1, 1]})
+        run(self.dash.undo())
+        self.assertEqual((self.page_now(), self.page_now(page)),
+                         ({"A": [0, 0, 1, 1], "Lights": [1, 0, 1, 1]}, {"C": [0, 0, 1, 1]}))
+
+    def test_what_the_panel_refuses_moves_nobody(self):
+        self.add(type="switch", entity_id="light.a", title="A")
+        real = self.panel.POST_api_tiles
+        self.panel.POST_api_tiles = lambda _form: {"success": False, "error": "Save failed"}
+        steps = len(self.dash.undo_steps)
+        self.refused(self.dash.set_tile(type="switch", entity_id="light.b", position=[0, 0]), "Save failed")
+        self.panel.POST_api_tiles = real
+        self.assertEqual((self.page_now(), len(self.dash.undo_steps)), ({"A": [0, 0, 1, 1]}, steps))
+
+    def test_a_whole_page_at_once(self):
+        made = self.the_users_page()
+        before = self.page_now()
+        said = run(self.dash.arrange_page({str(made["Weather"]): [0, 0], made["Clock"]: [2, 0], str(made["EG"]): [2, 1, 1, 0.5]}))
+        now = self.page_now()
+        self.assertEqual((now["Weather"], now["Clock"], now["EG"]), ([0, 0, 2, 2], [2, 0, 1, 1], [2, 1, 1, 0.5]))
+        self.assertEqual((len(now), len(said["tiles"])), (8, 8), "nobody is lost")
+        run(self.dash.undo())
+        self.assertEqual(self.page_now(), before)
+        for places, words in (({}, "name the tiles"), ({"77": [0, 0]}, "no tile 77"), ({made["EG"]: [0]}, "[column, row]"),
+                              ({made["EG"]: [3, 0]}, "does not fit"), ({made["EG"]: [0, 0], made["OBS"]: [0, 0]}, "on each other"),
+                              ({made["Weather"]: [0, 0, 3, 3]}, "no room for the tiles")):
+            self.refused(self.dash.arrange_page(places), words)
+        self.assertEqual(self.page_now(), before)
+
+    def test_undo_leaves_tiles_someone_moved_since(self):
+        made = self.the_users_page()
+        run(self.dash.move_tile(made["Weather"], position=[0, 1]))
+        eg = next(tile for tile in self.panel.pages[0].values() if tile["title"] == "EG")
+        obs = next(tile for tile in self.panel.pages[0].values() if tile["title"] == "OBS")
+        eg["row"], obs["row"] = obs["row"], eg["row"]
+        self.refused(self.dash.undo(), "moved on the panel since")
 
     def test_wrong_words_say_what_is_right(self):
         self.refused(self.dash.set_tile(type="lamp", entity_id="light.a"), "switch", "media")
@@ -237,6 +374,25 @@ class PlaceTests(unittest.TestCase):
     def test_free_areas(self):
         self.assertEqual(DASH.free_areas([], 6, 4), [[0, 0, 6, 4]])
         self.assertEqual(DASH.free_areas([{"col": 0, "row": 0, "span_w": 6, "span_h": 4}], 6, 4), [])
+
+
+class RoomTests(unittest.TestCase):
+    """The rule of the Web Admin's drag (placement.js), whose answers these are;
+    18000 random pages gave the same (2026-12-27)."""
+
+    def test_as_in_the_web_admin(self):
+        for places, moved, target, size, expected in RECORDED:
+            said = ROOM.make_room(dict(enumerate(map(tuple, places))), {moved: (*target, *places[moved][2:])}, *size)
+            now = {**dict(enumerate(map(tuple, places))), moved: (*target, *places[moved][2:]), **(said or {})}
+            self.assertEqual([list(now[index]) for index in range(len(places))], expected)
+
+    def test_the_large_ones_first_when_that_helps(self):
+        self.assertIsNone(ROOM.make_room({1: (0, 0, 6, 2)}, {"new": (0, 0, 2, 2)}, 6, 2))
+        self.assertEqual(ROOM.make_room({1: (0, 0, 2, 2)}, {"new": (4, 0, 2, 2)}, 6, 2), {}, "nobody is in the way")
+        self.assertEqual(ROOM.cells((1, 2, 3, 4)), [0.5, 1, 1.5, 2])
+
+
+RECORDED = json.loads((Path(__file__).parent / "dashboard_room_cases.json").read_text(encoding="utf-8"))
 
 
 class ColorTests(unittest.TestCase):

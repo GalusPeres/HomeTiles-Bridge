@@ -2,8 +2,9 @@
 
 The panel answers the same requests its own Web Admin makes (dashboard_link.py),
 so every rule about sizes, places and types is the panel's; here they get
-names (dashboard_tiles.py), a free place where none was given, and a way back:
-before each change the tiles it touches are kept, and ``undo`` puts them back.
+names (dashboard_tiles.py), a free place where none was given, room where others
+are in the way (dashboard_room.py), and a way back: before each change the tiles
+it touches are kept, and ``undo`` puts them back.
 
 No Home Assistant import, so everything here is unit tested.
 """
@@ -16,6 +17,7 @@ import json
 from typing import Any
 
 from . import dashboard_backup as backups
+from . import dashboard_room as room
 from . import dashboard_tiles as tiles
 from .dashboard_tiles import TileError
 
@@ -27,10 +29,12 @@ EntityCheck = Callable[[str, str], Awaitable[str | None]]
 
 HOME = 0
 MOST_UNDO = 20
+_PLACE = ("col", "row", "span_w", "span_h")
 # The panel's own words for what went wrong, with what helps.
 _REASONS = {
     "Tile overlaps": "another tile is in the way",
     "Unsupported tile size": "it does not fit the page there",
+    "Folder without place": "a page's tile has to stay on the page, or nobody finds it",
     "Folder not empty": "the page still has tiles; delete or move them first",
     "Settings tile only allowed in Home": "the settings tile stays on Home",
     "Back tile only allowed in folders": "a back tile belongs on a page, not on Home",
@@ -109,6 +113,12 @@ def free_areas(page: list[dict], columns: float, rows: float, most: int = 6) -> 
 
 def _plain(value: float) -> float:
     return int(value) if value == int(value) else value
+
+
+def _rects(page: list[dict]) -> dict[int, room.Rect]:
+    """The tiles that take room, by their number, in the order of their slots."""
+    return {tile["view_id"]: _halves(tile) for tile in sorted(page, key=lambda tile: tile.get("index", 0))
+            if tile.get("view_id") and not tile.get("layout_hidden")}
 
 
 # --- The dashboard ---------------------------------------------------------------
@@ -213,9 +223,53 @@ class PanelDashboard:
         return answer
 
     def _keep(self, steps: list[dict]) -> None:
-        self.undo_steps = (self.undo_steps + steps)[-MOST_UNDO:]
+        """What takes one change back, in the order it was made."""
+        step = steps[0] if len(steps) == 1 else {"do": "group", "steps": steps}
+        self.undo_steps = (self.undo_steps + [step])[-MOST_UNDO:]
         if self._changed:
             self._changed(self.undo_steps)
+
+    # Places of several tiles at once, in the layout the panel shows: one save,
+    # one new picture.
+
+    async def _places(self, folder: int, places: Mapping[int, room.Rect]) -> dict:
+        """Puts these tiles there; answers with the step back."""
+        layouts = await self._request("GET", "/api/layouts", None)
+        layout, stored = layouts["active"], layouts.get("places") or {}
+        if layout == "classic":
+            here = {str(row[1]): row[2:6] for row in (layouts.get("classic") or {}).get(str(folder), [])}
+            hidden = {str(tile["view_id"]) for tile in await self._tiles(folder) if tile.get("layout_hidden")}
+            here = {**{name: place for name, place in here.items() if name not in hidden},
+                    **(stored.get("classic_parked") or {}).get(str(folder), {})}
+        else:
+            here = dict((stored.get(layout) or {}).get(str(folder), {}))
+        before = {name: here[str(name)] for name in places if str(name) in here}
+        # A tile that is not named here would leave the layout.
+        here.update({str(name): room.cells(rect) for name, rect in places.items()})
+        await self._post("/api/layouts", {"plain": json.dumps({"layout": layout, "folders": {str(folder): here}})})
+        return {"do": "places", "page": folder, "layout": layout, "before": {str(key): place for key, place in before.items()},
+                "after": {str(name): room.cells(rect) for name, rect in places.items()}}
+
+    @staticmethod
+    def _inside(rect: room.Rect, columns: float, rows: float) -> bool:
+        return rect[0] >= 0 and rect[1] >= 0 and rect[0] + rect[2] <= columns * 2 and rect[1] + rect[3] <= rows * 2
+
+    def _room(self, found: list[dict], fixed: Mapping[Any, room.Rect], columns: float, rows: float) -> dict[int, room.Rect]:
+        """Where the tiles in the way go. Refused when they do not all fit."""
+        said = room.make_room(_rects(found), fixed, round(columns * 2), round(rows * 2))
+        if said is None:
+            error = DashboardError("there is no room for the tiles in its way")
+            error.about_room = True
+            raise self._with_room(error, found, columns, rows, next(iter(fixed)) if len(fixed) == 1 else None)
+        return said
+
+    @staticmethod
+    def _stepped_aside(found: list[dict], moved: Mapping[int, room.Rect]) -> dict[str, Any]:
+        if not moved:
+            return {}
+        titles = {tile["view_id"]: tile.get("title") or "" for tile in found}
+        return {"also_moved": [{"id": name, "title": titles.get(name, ""), "position": room.cells(rect)[:2]}
+                               for name, rect in moved.items()]}
 
     async def _check(self, form: Form, name: str) -> None:
         if tiles.missing_entity(form, name):
@@ -246,13 +300,28 @@ class PanelDashboard:
                 changes.setdefault("size", [max(float(form["span_w"]), tiles.KINDS[name].least[0]),
                                             max(float(form["span_h"]), tiles.KINDS[name].least[1])])
             form = tiles.apply(form, name, **changes)
+            if changes.get("size") is not None and changes.get("position") is None:
+                # Larger at the edge: it grows to the other side.
+                for start, span, most in (("col", "span_w", columns), ("row", "span_h", rows)):
+                    form[start] = f"{max(0.0, min(float(form[start]), most - float(form[span]))):g}"
             await self._check(form, name)
-            try:
-                await self._post("/api/tiles", {**form, "folder": folder, "index": before["index"]})
-            except DashboardError as error:
-                raise self._with_room(error, found, columns, rows, before["view_id"]) from None
-            self._keep([{"do": "put", "page": folder, "index": before["index"], "form": old_form, "tile": before["view_id"]}])
-            return {"done": "changed", "page": folder, "tile": await self._one(folder, before["index"])}
+            steps, moved = [], {}
+            place = room.halves(form[key] for key in _PLACE)
+            if place != _halves(before) and not before.get("layout_hidden") and self._inside(place, columns, rows):
+                moved = self._room(found, {before["view_id"]: place}, columns, rows)
+                if moved:
+                    steps.append(await self._places(folder, {before["view_id"]: place, **moved}))
+                    old_form = {**old_form, **{key: form[key] for key in _PLACE}}
+            if not moved or form != old_form:
+                try:
+                    await self._post("/api/tiles", {**form, "folder": folder, "index": before["index"]})
+                except DashboardError as error:
+                    await self._back(steps)
+                    raise self._with_room(error, found, columns, rows, before["view_id"]) from None
+                steps.append({"do": "put", "page": folder, "index": before["index"], "form": old_form, "tile": before["view_id"]})
+            self._keep(steps)
+            return {"done": "changed", "page": folder, "tile": await self._one(folder, before["index"]),
+                    **self._stepped_aside(found, moved)}
 
     async def _add(self, page: dict, name: str, columns: float, rows: float, changes: dict[str, Any]) -> dict[str, Any]:
         found = await self._tiles(page["id"])
@@ -268,12 +337,25 @@ class PanelDashboard:
         index = next((slot for slot in range((await self.info()).get("slots", 64)) if slot not in used), None)
         if index is None:
             raise DashboardError(f"{page['name']} has no room for more tiles")
+        steps, moved = [], {}
+        place = room.halves(form[key] for key in _PLACE)
+        if self._inside(place, columns, rows):
+            moved = self._room(found, {"new": place}, columns, rows)
+            if moved:
+                steps.append(await self._places(page["id"], moved))
         try:
             answer = await self._post("/api/tiles", {**form, "folder": page["id"], "index": index})
         except DashboardError as error:
+            await self._back(steps)
             raise self._with_room(error, found, columns, rows) from None
-        self._keep([{"do": "clear", "page": page["id"], "index": index, "tile": answer.get("view_id")}])
-        return {"done": "added", "page": page["id"], "tile": await self._one(page["id"], index)}
+        self._keep([*steps, {"do": "clear", "page": page["id"], "index": index, "tile": answer.get("view_id")}])
+        return {"done": "added", "page": page["id"], "tile": await self._one(page["id"], index),
+                **self._stepped_aside(found, moved)}
+
+    async def _back(self, steps: list[dict]) -> None:
+        """The panel refused the second half of a change: the first goes too."""
+        for step in reversed(steps):
+            await self._take_back(step)
 
     @staticmethod
     def _no_place(size: tuple[float, float], page: str) -> DashboardError:
@@ -294,7 +376,8 @@ class PanelDashboard:
         return tiles.describe(await self._request("GET", "/api/tiles", {"folder": folder, "index": index}))
 
     async def move_tile(self, tile: Any, *, to_page: Any = None, position: Any = None, page: Any = None) -> dict[str, Any]:
-        """Move a tile on its page or to another one; it stays the same tile."""
+        """Move a tile on its page or to another one; it stays the same tile.
+        The tiles in its way step aside."""
         async with self._lock:
             info = await self._allowed()
             columns, rows = info["cols"], info["rows"]
@@ -309,10 +392,61 @@ class PanelDashboard:
                     raise self._with_room(self._no_place((before["span_w"], before["span_h"]), "that page"),
                                           others, columns, rows)
             col, row = tiles._pair("position", position)
-            answer = await self._move(folder, before["index"], target, col, row, others, columns, rows, before["view_id"])
-            self._keep([{"do": "move", "page": target, "index": answer["index"], "to": folder,
-                         "col": before["col"], "row": before["row"], "tile": before["view_id"]}])
-            return {"done": "moved", "page": target, "tile": await self._one(target, answer["index"])}
+            place = room.halves((col, row, before["span_w"], before["span_h"]))
+            # On another page it is a new one there, on its own the one that leaves its place.
+            itself = before["view_id"]
+            moved: dict[int, room.Rect] = {}
+            if self._inside(place, columns, rows) and not (target == folder and before.get("layout_hidden")):
+                moved = self._room(others, {itself: place}, columns, rows)
+            if moved and target == folder:
+                self._keep([await self._places(folder, {itself: place, **moved})])
+                index = before["index"]
+            else:
+                steps = [await self._places(target, moved)] if moved else []
+                try:
+                    index = (await self._move(folder, before["index"], target, col, row, others, columns, rows, itself))["index"]
+                except DashboardError:
+                    await self._back(steps)
+                    raise
+                self._keep([*steps, {"do": "move", "page": target, "index": index, "to": folder,
+                                     "col": before["col"], "row": before["row"], "tile": itself}])
+            return {"done": "moved", "page": target, "tile": await self._one(target, index),
+                    **self._stepped_aside(others, moved)}
+
+    async def arrange_page(self, places: Any, *, page: Any = None) -> dict[str, Any]:
+        """New places, and sizes, for several tiles of a page at once.
+
+        places: the tile's number -> [column, row] or [column, row, width, height].
+        The tiles that are not named stay, or step aside.
+        """
+        async with self._lock:
+            info = await self._allowed()
+            columns, rows = info["cols"], info["rows"]
+            folder = await self._page(page)
+            found = await self._tiles(folder["id"])
+            shown = {tile["view_id"]: tile for tile in found if tile.get("view_id") and not tile.get("layout_hidden")}
+            if not isinstance(places, Mapping) or not places:
+                raise TileError("places: name the tiles with their new places, {\"12\": [0, 0], \"14\": [1, 0, 2, 1]}")
+            fixed: dict[int, room.Rect] = {}
+            for name, place in places.items():
+                tile = shown.get(int(name)) if str(name).isdigit() else None
+                if tile is None:
+                    raise DashboardError(f"there is no tile {name} on {folder['name']}")
+                if not isinstance(place, (list, tuple)) or len(place) not in (2, 4):
+                    raise TileError(f"tile {name}: a place is [column, row] or [column, row, width, height]")
+                kind = tiles.NAMES.get(tile["type"], "")
+                size = tiles.checked_size(kind, place[2:]) if len(place) == 4 else (tile["span_w"], tile["span_h"])
+                rect = room.halves((*tiles._pair("position", place[:2]), *size))
+                if not self._inside(rect, columns, rows):
+                    raise DashboardError(f"tile {name} does not fit there; the page is {columns} wide and {rows} high")
+                if other := next((key for key, taken in fixed.items() if room.overlap(rect, taken)), None):
+                    raise DashboardError(f"tiles {other} and {name} would lie on each other")
+                fixed[int(name)] = rect
+            now = _rects(found)
+            fixed = {name: rect for name, rect in fixed.items() if rect != now[name]} or fixed
+            moved = self._room(found, fixed, columns, rows)
+            self._keep([await self._places(folder["id"], {**fixed, **moved})])
+        return {"done": "arranged", **await self.read_page(folder["id"])}
 
     async def _move(self, folder: int, index: int, target: int, col: float, row: float, others: list[dict],
                     columns: float, rows: float, tile_id: Any) -> dict:
@@ -345,26 +479,37 @@ class PanelDashboard:
                 said = await backups.Import(self._request, self._post, step["backup"]).run()
                 self._drop()
                 return {**said, "done": "the dashboard before the import is back", "more_to_undo": 0}
-            now = await self._request("GET", "/api/tiles", {"folder": step["page"], "index": step["index"]})
-            here = now.get("view_id") if now.get("type") else None
-            if here != step["tile"]:
+            try:
+                # A change made of two parts: the later one first.
+                for part in reversed(step["steps"] if step["do"] == "group" else [step]):
+                    said = await self._take_back(part)
+            finally:
                 self._drop()
-                raise DashboardError("that tile was changed on the panel since; it stays as it is")
-            if step["do"] == "clear":
-                await self._post("/api/tiles", {"folder": step["page"], "index": step["index"], "type": 0})
-                said = {"done": "removed again", "page": step["page"], "tile": tiles.describe(now)}
-            elif step["do"] == "move":
-                answer = await self._post("/api/tiles/move", {"folder": step["page"], "index": step["index"], "to": step["to"],
-                                                              "col": f"{step['col']:g}", "row": f"{step['row']:g}"})
-                said = {"done": "moved back", "page": step["to"], "tile": await self._one(step["to"], answer["index"])}
-            else:
-                form = dict(step["form"])
-                if form.get("type") == "4" and step["tile"] is None:
-                    form.pop("navigate_target", None)  # Its page went with it; it gets a new one.
-                await self._post("/api/tiles", {**form, "folder": step["page"], "index": step["index"]})
-                said = {"done": "as before", "page": step["page"], "tile": await self._one(step["page"], step["index"])}
-            self._drop()
             return {**said, "more_to_undo": len(self.undo_steps)}
+
+    async def _take_back(self, step: dict) -> dict[str, Any]:
+        if step["do"] == "places":
+            shown = _rects(await self._tiles(step["page"]))
+            if any(shown.get(int(name)) != room.halves(place) for name, place in step["after"].items()):
+                raise DashboardError("those tiles were moved on the panel since; they stay where they are")
+            await self._places(step["page"], {int(name): room.halves(place) for name, place in step["before"].items()})
+            return {"done": "moved back", "page": step["page"], "tiles": [int(name) for name in step["before"]]}
+        now = await self._request("GET", "/api/tiles", {"folder": step["page"], "index": step["index"]})
+        here = now.get("view_id") if now.get("type") else None
+        if here != step["tile"]:
+            raise DashboardError("that tile was changed on the panel since; it stays as it is")
+        if step["do"] == "clear":
+            await self._post("/api/tiles", {"folder": step["page"], "index": step["index"], "type": 0})
+            return {"done": "removed again", "page": step["page"], "tile": tiles.describe(now)}
+        if step["do"] == "move":
+            answer = await self._post("/api/tiles/move", {"folder": step["page"], "index": step["index"], "to": step["to"],
+                                                          "col": f"{step['col']:g}", "row": f"{step['row']:g}"})
+            return {"done": "moved back", "page": step["to"], "tile": await self._one(step["to"], answer["index"])}
+        form = dict(step["form"])
+        if form.get("type") == "4" and step["tile"] is None:
+            form.pop("navigate_target", None)  # Its page went with it; it gets a new one.
+        await self._post("/api/tiles", {**form, "folder": step["page"], "index": step["index"]})
+        return {"done": "as before", "page": step["page"], "tile": await self._one(step["page"], step["index"])}
 
     # The whole dashboard -------------------------------------------------------
 
