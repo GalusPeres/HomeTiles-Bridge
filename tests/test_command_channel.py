@@ -798,9 +798,10 @@ class FlowTextsTest(unittest.TestCase):
             options = data["options"]
             self.assertIn("security", options["step"]["init"]["menu_options"], path)
             # Entities, energy and codes are copied to every panel entry; the
-            # menu says so with the same note in brackets in every language.
+            # menu says so with the same note in brackets in every language
+            # (Chinese has its own, wider brackets).
             menu = options["step"]["init"]["menu_options"]
-            notes = {re.search(r"\(([^()]+)\)$", menu[shared]).group(1) for shared in ("entities", "energy", "access_codes")}
+            notes = {re.search(r"[(（]([^()（）]+)[)）]$", menu[shared]).group(1) for shared in ("entities", "energy", "access_codes")}
             self.assertEqual(len(notes), 1, path)
             step = options["step"]["security"]
             self.assertEqual(set(step["data"]), {"remove_pairing"}, path)
