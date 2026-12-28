@@ -19,7 +19,7 @@ from test_view_navigation import ROOT, load_module
 
 CAPABILITIES = load_module("capabilities")
 BASE = "hometiles/panel"
-LANGUAGES = ("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR", "ru", "sv")
+LANGUAGES = ("en", "de", "es", "fr", "it", "nl", "pl", "pt-BR", "ru", "sv", "zh-Hans", "zh-Hant")
 
 
 class RawMqtt:

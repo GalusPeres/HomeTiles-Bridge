@@ -11,7 +11,7 @@
       },
       "link_ip": {
         "title": "透過 IP 位址新增面板",
-        "description": "請先在面板上按下「配對」（設定 > 系統 > 安全性），然後在此輸入其 IP 位址。面板會在 設定 > WiFi 下顯示該位址。提示：請在路由器中為面板指派固定 IP 位址。",
+        "description": "請先在面板上按下「Pair」（Settings > System > Security），然後在此輸入其 IP 位址。面板會在 Settings > WiFi 下顯示該位址。提示：請在路由器中為面板指派固定 IP 位址。",
         "data": {
           "host": "面板 IP 位址",
           "advertise_host": "面板連線 Home Assistant 所用位址（選填）"
@@ -66,7 +66,7 @@
       },
       "link_confirm": {
         "title": "找到面板",
-        "description": "面板 **{name}**（{model}，{host}）上已按下配對。它會直接連線至 Home Assistant，無需 MQTT broker。\n\n新增後，面板與此對話框會顯示相同的六位數字。"
+        "description": "面板 **{name}**（{model}，{host}）上已按下「Pair」。它會直接連線至 Home Assistant，無需 MQTT broker。\n\n新增後，面板與此對話框會顯示相同的六位數字。"
       },
       "link_number": {
         "title": "比對數字",
@@ -78,12 +78,12 @@
       },
       "link_switch": {
         "title": "連接面板",
-        "description": "面板 **{name}**（{host}）上已按下配對。此處已設定該面板，現在改為直接連線至 Home Assistant，不使用 MQTT。其項目、區域、名稱與實體保持不變。\n\n確認後，面板與此對話框會顯示相同的六位數字。"
+        "description": "面板 **{name}**（{host}）上已按下「Pair」。此處已設定該面板，現在改為直接連線至 Home Assistant，不使用 MQTT。其項目、區域、名稱與實體保持不變。\n\n確認後，面板與此對話框會顯示相同的六位數字。"
       }
     },
     "progress": {
       "link_wait": "面板 **{name}** 正在連線至 Home Assistant。這需要幾秒鐘。",
-      "link_finish": "現在請在面板 **{name}** 上點按「確認」。"
+      "link_finish": "現在請在面板 **{name}** 上點按「Confirm」。"
     },
     "error": {
       "topic_already_configured": "已設定使用此 MQTT 主題的面板。",
@@ -96,8 +96,8 @@
       "panel_identity_failed": "裝置無法證明其為使用此密碼的面板。未傳送任何憑證。",
       "link_unsupported": "面板韌體尚不支援直接連線。請先更新面板。",
       "invalid_host": "請輸入面板的 IP 位址，例如 192.168.1.50。",
-      "link_press_pair": "面板上未按下配對（或兩分鐘已過）。請先在面板上按下「配對」（設定 > 系統 > 安全性），然後重新送出。",
-      "link_window_closed": "面板不再接受連線。請再次在面板上按下「配對」，並在兩分鐘內新增。",
+      "link_press_pair": "面板上未按下「Pair」（或兩分鐘已過）。請先在面板上按下「Pair」（Settings > System > Security），然後重新送出。",
+      "link_window_closed": "面板不再接受連線。請再次在面板上按下「Pair」，並在兩分鐘內新增。",
       "invalid_advertise_host": "請輸入 IPv4 位址（例如 192.168.1.10），或留空。"
     },
     "abort": {
@@ -111,13 +111,13 @@
       "pairing_done": "已加密。顯示器現在會傳送加密命令。",
       "pairing_confirmed": "已確認。請在顯示器上也確認。",
       "pairing_rejected": "已拒絕。顯示器仍以未加密方式連線。",
-      "pairing_expired": "本次嘗試已結束。請再次在顯示器上點按「配對」（韌體 v0.8.0 及以下為「加密」）。",
+      "pairing_expired": "本次嘗試已結束。請再次在顯示器上點按「Pair」（韌體 v0.8.0 及以下為「Encrypt」）。",
       "link_unavailable": "HomeTiles Bridge 的連線服務未執行。詳情請見 Home Assistant 記錄。",
-      "link_failed": "面板未回應或配對已取消。請在面板的 設定 > 系統 > 安全性 中重新配對，或在此再次新增。",
+      "link_failed": "面板未回應或配對已取消。請在面板的 Settings > System > Security 中重新配對，或在此再次新增。",
       "link_rejected": "已拒絕。未新增面板。",
-      "link_press_pair": "請在面板的 設定 > 系統 > 安全性 中按下「配對」，隨後面板會出現在此處。",
+      "link_press_pair": "請在面板的 Settings > System > Security 中按下「Pair」，隨後面板會出現在此處。",
       "link_switched": "完成。面板現已直接連線並加密。",
-      "link_unreachable": "已將位址 {host}:{port} 傳送給面板，但面板未連線至該位址。請檢查面板能否連線至此位址與 TCP 連接埠：網路之間可能有防火牆，或 Home Assistant 執行於未對應此連接埠或使用其他位址的容器中。接著請在面板上重新按下「配對」並再次新增。"
+      "link_unreachable": "已將位址 {host}:{port} 傳送給面板，但面板未連線至該位址。請檢查面板能否連線至此位址與 TCP 連接埠：網路之間可能有防火牆，或 Home Assistant 執行於未對應此連接埠或使用其他位址的容器中。接著請在面板上重新按下「Pair」並再次新增。"
     }
   },
   "options": {
@@ -217,12 +217,20 @@
     },
     "abort": {
       "pairing_removed": "已關閉加密。顯示器連線後也會關閉加密。",
-      "pairing_not_paired": "未加密。如需設定，請在顯示器上選擇 設定 → 系統 → 安全性 → 配對（韌體 v0.8.0 及以下為「加密」）。",
+      "pairing_not_paired": "未加密。如需設定，請在顯示器上選擇 Settings → System → Security → Pair（韌體 v0.8.0 及以下為「Encrypt」）。",
       "pairing_removing": "正在關閉加密。顯示器連線後會關閉加密。",
       "no_access_entities": "請先在「實體設定」中選擇門鎖或警報面板。"
     }
   },
   "entity": {
+    "time": {
+      "night_start": {
+        "name": "夜間模式開始"
+      },
+      "night_end": {
+        "name": "夜間模式結束"
+      }
+    },
     "event": {
       "panel_input": {
         "state_attributes": {
@@ -251,6 +259,27 @@
       }
     },
     "select": {
+      "night_mode": {
+        "name": "夜間模式",
+        "state": {
+          "normal": "一般",
+          "dim": "調暗",
+          "off": "關閉"
+        }
+      },
+      "night_after": {
+        "name": "夜間模式關閉螢幕延遲",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分鐘",
+          "15min": "15 分鐘",
+          "30min": "30 分鐘",
+          "60min": "60 分鐘"
+        }
+      },
       "display_theme": {
         "name": "主題",
         "state": {
@@ -412,6 +441,12 @@
       }
     },
     "number": {
+      "night_brightness": {
+        "name": "夜間亮度"
+      },
+      "night_touch_brightness": {
+        "name": "夜間觸控時亮度"
+      },
       "strip_speed": {
         "name": "{name} 速度"
       },
@@ -435,7 +470,15 @@
         "name": "語音助理"
       }
     },
+    "image": {
+      "screenshot": {
+        "name": "螢幕截圖"
+      }
+    },
     "button": {
+      "screenshot": {
+        "name": "擷取螢幕畫面"
+      },
       "assist": {
         "name": "啟動語音助理"
       }
