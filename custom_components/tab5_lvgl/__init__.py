@@ -2785,6 +2785,10 @@ class Tab5Bridge:
           # flag of its own: panels up to v0.9.11 read one digit of the level
           # above.
           "tile_video": 1,
+          # The picker also searches the list of the standby clocks
+          # (entity_search.SEARCH_ONLY_DOMAINS "standby"). A flag of its own
+          # for the same reason.
+          "standby_search": 1,
           # This Bridge sends name, unit and icon changes by itself
           # (_handle_state_event), so a panel that reads this flag needs no
           # refresh every minute, only after a reconnect or a lost message.

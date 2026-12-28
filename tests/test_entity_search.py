@@ -37,13 +37,15 @@ class SearchModuleTests(unittest.TestCase):
                          "The Energy dashboard's sources")
         # Fields that take an entity of several kinds: searched only, never
         # declared (user 2026-12-09: a message rule listed only the releases).
-        for key in ("icon_sources", "any"):
+        for key in ("icon_sources", "any", "standby"):
             self.assertEqual(parse(json.dumps({"id": 7, "list": key, "web_auth": True}))["list"], key)
             self.assertIsNone(SEARCH.clean_lists({key: ["sensor.a"]}).get(key), "never declared")
         self.assertEqual(SEARCH.SEARCH_ONLY_DOMAINS["any"], (), "every domain")
         self.assertEqual(set(SEARCH.SEARCH_ONLY_DOMAINS["icon_sources"]),
                          {"sensor", "binary_sensor", "light", "climate", "cover"} | set(SEARCH.SWITCH_DOMAINS))
+        self.assertEqual(set(SEARCH.SEARCH_ONLY_DOMAINS["standby"]), {"sensor", "binary_sensor", "weather", "calendar"})
         source = SOURCE.read_text(encoding="utf-8")
+        self.assertIn('"standby_search": 1,', source, "a flag, since old panels read one digit of the level")
         self.assertIn('if request["list"] in entity_search.SEARCH_ONLY_DOMAINS:', source)
         self.assertIn("self.hass.states.async_all(domains or None)", source, "a password: every entity")
         self.assertIn("for items in self._released.values()", source, "else the releases, like panel_may_watch")

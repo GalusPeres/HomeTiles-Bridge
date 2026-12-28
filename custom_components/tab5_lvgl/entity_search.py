@@ -65,9 +65,11 @@ PLACES_LIST = "places"
 # every domain.
 # - icon_sources: the entity a tile's icon color follows.
 # - any: the entity a message rule watches (message_sources.py).
+# - standby: what a complication of the standby clocks shows.
 SEARCH_ONLY_DOMAINS: Dict[str, Tuple[str, ...]] = {
   "icon_sources": ("sensor", "binary_sensor", "light") + SWITCH_DOMAINS + ("climate", "cover"),
   "any": (),
+  "standby": ("sensor", "binary_sensor", "weather", "calendar"),
 }
 
 # Bridge entity list attributes of each picker list.
