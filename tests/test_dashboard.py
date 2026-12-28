@@ -109,7 +109,7 @@ class FakePanel:
             self.pages[page].pop(index, None)
             return {"success": True}
         tile = {"type": number, "title": form.get("title", ""), "icon_name": form.get("icon_name", ""),
-                "icon_colors": form.get("icon_colors", ""), "form": form,
+                "icon_colors": form.get("icon_colors", ""), "form": form, "flow_entities": form.get("flow_entities", ""),
                 "sensor_entity": next((form[key] for key in form if key.endswith("_entity")), ""),
                 "switch_style": form.get("switch_style", 0), "popup_open_mode": form.get("popup_open_mode", 1),
                 "key_code": int(form.get("key_code", 0)) or int(form.get("media_volume", 0)) + 2 * int(form.get("media_more", 0)),
@@ -567,6 +567,24 @@ class DashboardTests(unittest.TestCase):
         self.refused(self.dash.set_tile(type="switch", entity_id="light.a", page="Attic"), "there is no page", "Home (0)")
         self.refused(self.dash.set_tile(type="settings"), "no tile type")
         self.refused(self.dash.move_tile(77, to_page=0), "there is no tile 77")
+
+    def test_the_consumers_of_a_power_flow(self):
+        made = self.add(type="power_flow", title="Flow", size=[3, 2],
+                        options={"grid": "sensor.a", "consumers": [{"sensor": "sensor.b", "icon": "mdi:heat-pump"}, "sensor.home"]})
+        def record():
+            return next(tile["form"] for tile in self.panel.pages[0].values() if tile["title"] == "Flow")["flow_entities"]
+        self.assertEqual(record(), "\nsensor.a\n\n\n\n\n\nsensor.b\theat-pump\nsensor.home")
+        self.assertEqual(made["options"]["consumers"], [{"sensor": "sensor.b", "icon": "mdi:heat-pump"}, {"sensor": "sensor.home"}])
+        tile = made["id"]
+        run(self.dash.set_tile(tile=tile, options={"solar": "sensor.home"}))
+        self.assertEqual(record(), "sensor.home\nsensor.a\n\n\n\n\n\nsensor.b\theat-pump\nsensor.home", "a node leaves them")
+        for wrong, words in ((["light.a"], "a sensor for each"), ([{"sensor": "sensor.a", "icon": "Heat Pump"}], "an icon like"),
+                             (["sensor.a"] * 6, "at most 5")):
+            self.refused(self.dash.set_tile(tile=tile, options={"consumers": wrong}), words)
+        self.assertEqual(TILES.entities_of({"flow_entities": record()}, "power_flow"), ["sensor.home", "sensor.a", "sensor.b"],
+                         "checked by the entity, not with its icon")
+        run(self.dash.set_tile(tile=tile, options={"consumers": []}))
+        self.assertEqual(record(), "sensor.home\nsensor.a")
 
     def test_the_entity_is_checked_first(self):
         asked = []

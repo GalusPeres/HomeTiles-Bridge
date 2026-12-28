@@ -212,6 +212,47 @@ def _flow_node(index: int, about: str) -> Option:
     return Option(about, lambda form: lines(form)[index], put, "an entity of sensor, or empty")
 
 
+# The devices behind the home: the lines after the nodes, a sensor each and,
+# after a tab, an icon of its own.
+FLOW_CONSUMERS_MOST = 5
+
+
+def _flow_consumers() -> Option:
+    first = len(FLOW_NODES)
+
+    def get(form: Form) -> list[dict[str, str]]:
+        said = []
+        for line in form.get("flow_entities", "").split("\n")[first:]:
+            sensor, _, icon = line.partition("\t")
+            if sensor:
+                said.append({"sensor": sensor, "icon": f"mdi:{icon}"} if icon else {"sensor": sensor})
+        return said
+
+    def put(form: Form, value: Any) -> None:
+        wanted = [value] if isinstance(value, (str, dict)) else list(value or [])
+        if len(wanted) > FLOW_CONSUMERS_MOST:
+            raise TileError(f"consumers: at most {FLOW_CONSUMERS_MOST}")
+        lines = []
+        for one in wanted:
+            said = one if isinstance(one, dict) else {"sensor": one}
+            sensor = str(said.get("sensor") or "").strip()
+            icon = str(said.get("icon") or "").strip().removeprefix("mdi:")
+            if not re.match(r"sensor\.[a-z0-9_]+\Z", sensor):
+                raise _refuse("consumers", sensor, "a sensor for each")
+            if icon and not re.match(r"[a-z0-9-]{1,48}\Z", icon):
+                raise _refuse("consumers", icon, "an icon like mdi:heat-pump")
+            lines.append(f"{sensor}\t{icon}" if icon else sensor)
+        nodes = form.get("flow_entities", "").split("\n")[:first]
+        nodes += [""] * (first - len(nodes))
+        form["flow_entities"] = "\n".join(nodes + lines).rstrip("\n")
+
+    return Option("Devices whose power is a part of the home's, like a heat pump or a wallbox; what they leave stays in the "
+                  "home's value. Two need a tile 3 cells wide, more a column beside the home: 3 on 2 cells of height, 5 on 3; "
+                  "names show from 4 cells of width on", get, put,
+                  f"a list of at most {FLOW_CONSUMERS_MOST}: {{\"sensor\": \"sensor.heat_pump\", \"icon\": \"mdi:heat-pump\"}}, "
+                  "the icon only to replace the sensor's own")
+
+
 def _calendar_more() -> Option:
     fields = ("calendar_entity_2", "calendar_entity_3", "calendar_entity_4")
 
@@ -330,6 +371,7 @@ KINDS: dict[str, Kind] = {
                            "home": _flow_node(4, "Power the home uses"),
                            "grid_export": _flow_node(5, "Only with a sensor of its own for each direction: power fed in"),
                            "battery_charging": _flow_node(6, "Only with a sensor for each direction: power into the battery"),
+                           "consumers": _flow_consumers(),
                            "head": switch("head", "flow_header", "Show title and icon above it"),
                            "card": switch("card", "flow_no_card", "Show the card behind it", on="0", off="1"),
                            "invert_grid": switch("invert_grid", "flow_grid_invert", "The grid's sensor counts the other way"),
@@ -872,7 +914,7 @@ def entities_of(form: Form, name: str) -> list[str]:
     for key in ("weather_temperature_sensor", "weather_humidity_sensor", "vacuum_map", "calendar_entity_2",
                 "calendar_entity_3", "calendar_entity_4"):
         said.append(form.get(key, ""))
-    said += form.get("flow_entities", "").split("\n")
+    said += [line.split("\t")[0] for line in form.get("flow_entities", "").split("\n")]
     said += [line.split("\t")[1] for line in form.get("camera_entries", "").split("\n") if line.startswith("h\t")]
     return [entity_id for entity_id in dict.fromkeys(said) if entity_id]
 
