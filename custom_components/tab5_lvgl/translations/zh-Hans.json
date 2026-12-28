@@ -1,0 +1,474 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加面板",
+        "description": "要如何添加面板？",
+        "menu_options": {
+          "link_ip": "通过 IP 地址添加面板（直接连接）",
+          "manual": "通过 MQTT 手动添加"
+        }
+      },
+      "link_ip": {
+        "title": "通过 IP 地址添加面板",
+        "description": "先在面板上按“配对”（设置 > 系统 > 安全），然后在此输入其 IP 地址。面板会在 设置 > WiFi 下显示该地址。提示：请在路由器中为面板分配固定 IP 地址。",
+        "data": {
+          "host": "面板 IP 地址",
+          "advertise_host": "面板访问 Home Assistant 所用地址（可选）"
+        },
+        "data_description": {
+          "host": "例如 192.168.1.50",
+          "advertise_host": "仅当面板无法访问 Home Assistant 自行检测的地址时填写，例如 Home Assistant 运行于未使用主机网络的容器中。请输入面板可访问 Home Assistant 的 IPv4 地址。"
+        }
+      },
+      "manual": {
+        "title": "通过 MQTT 手动添加",
+        "description": "设置新的 HomeTiles 面板。",
+        "data": {
+          "base_topic": "MQTT 基础主题",
+          "ha_prefix": "HA 实体前缀",
+          "device_name": "设备名称（可选）",
+          "manufacturer": "制造商（可选）",
+          "model": "型号（可选）"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "发现面板",
+        "description": "在网络上的 {host} 发现 **{name}**（{model}）。HomeTiles Bridge 会将下方 MQTT 凭据发送到面板，随后面板将重启。主机和端口已自动预填。若 MQTT broker 需要登录凭据，请输入用户名和密码。",
+        "data": {
+          "mqtt_host": "MQTT 主机 / IP",
+          "mqtt_port": "MQTT 端口",
+          "mqtt_username": "MQTT 用户名",
+          "mqtt_password": "MQTT 密码",
+          "base_topic": "MQTT 基础主题",
+          "ha_prefix": "HA 实体前缀",
+          "panel_password": "面板 Web 管理密码（仅限已设置时）"
+        },
+        "data_description": {
+          "panel_password": "若面板未设置 Web 管理密码，请留空。该密码仅用于本次设置，不会被保存。"
+        }
+      },
+      "discovery_confirm": {
+        "title": "发现面板",
+        "description": "**{name}** 通过 MQTT 声明自身，基础主题为 {base_topic}。仅当它是你的面板时才添加。"
+      },
+      "adopt_confirm": {
+        "title": "关联面板",
+        "description": "**{name}** 通过 MQTT 声明自身，基础主题 {base_topic} 已被条目 **{entry}** 使用。仅当它是你的面板时才关联。"
+      },
+      "pairing_confirm": {
+        "title": "设置加密",
+        "description": "加密现有显示屏 **{name}**。不会添加新设备。\n\n# {number}\n\n仅当显示屏显示此数字时才确认。",
+        "menu_options": {
+          "pairing_accept": "数字一致：加密",
+          "pairing_reject": "拒绝（保持未加密）"
+        }
+      },
+      "link_confirm": {
+        "title": "找到面板",
+        "description": "面板 **{name}**（{model}，{host}）上已按下配对。它将直接连接 Home Assistant，无需 MQTT broker。\n\n添加后，面板和此对话框会显示相同的六位数字。"
+      },
+      "link_number": {
+        "title": "比对数字",
+        "description": "面板 **{name}** 现在显示一个数字。\n\n# {number}\n\n仅当面板显示的数字与此完全一致时才确认。然后在面板上也进行确认。",
+        "menu_options": {
+          "link_accept": "数字一致：连接",
+          "link_reject": "拒绝"
+        }
+      },
+      "link_switch": {
+        "title": "连接面板",
+        "description": "面板 **{name}**（{host}）上已按下配对。此处已设置该面板，现在改为直接连接 Home Assistant，不使用 MQTT。其条目、区域、名称和实体保持不变。\n\n确认后，面板和此对话框会显示相同的六位数字。"
+      }
+    },
+    "progress": {
+      "link_wait": "面板 **{name}** 正在连接 Home Assistant。这需要几秒钟。",
+      "link_finish": "现在请在面板 **{name}** 上点按“确认”。"
+    },
+    "error": {
+      "topic_already_configured": "已配置使用此 MQTT 主题的面板。",
+      "cannot_connect": "无法连接面板。请检查其是否仍在网络中，然后重试。",
+      "mqtt_host_required": "请输入 MQTT 主机或 IP 地址。",
+      "invalid_port": "请输入 1 到 65535 之间的有效 MQTT 端口。",
+      "invalid_panel_password": "面板拒绝了 Web 管理密码。",
+      "panel_password_required": "面板的 Web 管理已受密码保护。请输入 Web 管理密码。",
+      "panel_locked": "密码错误次数过多。请等待几分钟后重试。",
+      "panel_identity_failed": "设备无法证明其是使用此密码的面板。未发送任何凭据。",
+      "link_unsupported": "面板固件尚不支持直接连接。请先更新面板。",
+      "invalid_host": "请输入面板的 IP 地址，例如 192.168.1.50。",
+      "link_press_pair": "面板上未按下配对（或两分钟已过）。请先在面板上按“配对”（设置 > 系统 > 安全），然后重新提交。",
+      "link_window_closed": "面板不再接受连接。请再次在面板上按“配对”，并在两分钟内添加。",
+      "invalid_advertise_host": "请输入 IPv4 地址（例如 192.168.1.10），或留空。"
+    },
+    "abort": {
+      "missing_device_id": "发现的设备未发送有效标识符。",
+      "mqtt_not_configured": "Home Assistant 中未设置 MQTT 集成。请先设置 MQTT 集成。",
+      "unsupported_broker": "已配置的 MQTT broker 需要 TLS 或客户端证书，面板不支持。请在面板的 Web 界面中手动输入 broker 凭据。",
+      "mqtt_read_failed": "无法读取 MQTT 凭据。",
+      "already_configured": "此面板已配置。",
+      "panel_linked": "面板已关联到现有条目。",
+      "adopt_target_changed": "该条目现在属于另一个面板或使用了其他基础主题。",
+      "pairing_done": "已加密。显示屏现在发送加密命令。",
+      "pairing_confirmed": "已确认。请在显示屏上也确认。",
+      "pairing_rejected": "已拒绝。显示屏仍以未加密方式连接。",
+      "pairing_expired": "本次尝试已结束。请再次在显示屏上点按“配对”（固件 v0.8.0 及以下为“加密”）。",
+      "link_unavailable": "HomeTiles Bridge 的连接服务未运行。详情请见 Home Assistant 日志。",
+      "link_failed": "面板未响应或配对已取消。请在面板的 设置 > 系统 > 安全 中重新配对，或在此再次添加。",
+      "link_rejected": "已拒绝。未添加面板。",
+      "link_press_pair": "请在面板的 设置 > 系统 > 安全 中按“配对”，随后面板会出现在此处。",
+      "link_switched": "完成。面板现已直接连接并加密。",
+      "link_unreachable": "已向面板发送地址 {host}:{port}，但面板未连接该地址。请检查面板能否访问此地址和 TCP 端口：网络之间可能有防火墙，或 Home Assistant 运行于未映射该端口或使用其他地址的容器中。然后在面板上重新按“配对”并再次添加。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "menu_options": {
+          "panel": "面板设置",
+          "entities": "实体配置（所有显示屏）",
+          "access_codes": "门锁和警报面板密码（所有显示屏）",
+          "energy": "能源仪表盘（所有显示屏）",
+          "security": "安全：{security}"
+        }
+      },
+      "panel": {
+        "title": "面板设置",
+        "data": {
+          "base_topic": "MQTT 基础主题",
+          "ha_prefix": "HA 实体前缀",
+          "device_name": "设备名称（可选）",
+          "manufacturer": "制造商（可选）",
+          "model": "型号（可选）",
+          "advertise_host": "面板访问 Home Assistant 所用地址（可选）"
+        },
+        "data_description": {
+          "advertise_host": "仅当面板无法访问 Home Assistant 自行检测的地址时填写。摄像头和音频流会立即使用该地址；面板会保留添加时获得的连接地址，如需更改该地址请重新添加。"
+        }
+      },
+      "entities": {
+        "title": "实体配置",
+        "description": "适用于所有显示屏。可开关实体：switch、input_boolean、automation、fan、humidifier、remote 和 siren。自动化会被启用/停用。场景和脚本会被启动；按钮和输入按钮会被按一次。",
+        "data": {
+          "sensors": "传感器",
+          "binary_sensors": "二进制传感器",
+          "weathers": "天气",
+          "lights": "灯光",
+          "switches": "开关 / 可开关实体",
+          "media_players": "媒体播放器",
+          "climates": "温控设备",
+          "covers": "窗帘",
+          "cameras": "摄像头",
+          "images": "图片（屏保）",
+          "scene_entities": "场景 / 脚本 / 按钮",
+          "scene_map_text": "动作别名",
+          "numbers": "数值 / 数值辅助元素",
+          "selects": "选择器 / 下拉辅助元素",
+          "datetimes": "日期 / 时间 / 辅助元素",
+          "fans": "风扇",
+          "vacuums": "扫地机器人",
+          "calendars": "日历",
+          "locks": "门锁",
+          "alarm_panels": "警报面板",
+          "open_without_code": "允许无需密码开启"
+        },
+        "data_description": {
+          "locks": "只能从已配对（加密）且设置了 Web 管理密码的显示屏操作。密码由 Home Assistant 校验；若在“门锁和警报面板密码”中设置了密码，则由 Bridge 校验。",
+          "alarm_panels": "只能从已配对（加密）且设置了 Web 管理密码的显示屏操作。密码由 Home Assistant 校验；若在“门锁和警报面板密码”中设置了密码，则由 Bridge 校验。",
+          "open_without_code": "警告：显示屏前的任何人都可以无需密码解锁、打开或撤防这些门锁和警报面板。仅适用于无自带密码或使用默认密码的设备。"
+        }
+      },
+      "access_codes": {
+        "title": "门锁和警报面板密码",
+        "description": "可选。许多设备会忽略错误密码而不报错：此时 Home Assistant 会报告成功，显示屏既无法显示“密码错误”，也无法显示多次输错后的锁定。在此设置密码后，Bridge 会自行校验显示屏输入的每个密码，仅将正确的密码传给 Home Assistant。多个密码用逗号分隔。若 Home Assistant 已能报告密码错误，请留空。设备上的密码变更后，请同步修改此处。"
+      },
+      "energy": {
+        "title": "能源仪表盘",
+        "description": "将 Home Assistant 能源仪表盘的数据发送到设备。",
+        "data": {
+          "energy_electricity": "电力",
+          "energy_gas": "燃气",
+          "energy_water": "用水"
+        }
+      },
+      "security": {
+        "title": "加密",
+        "description": "此显示屏已加密（密钥 ID {key_id}）。",
+        "data": {
+          "remove_pairing": "关闭加密"
+        }
+      },
+      "network": {
+        "title": "网络端口",
+        "description": "面板通过这些 TCP 端口连接 Home Assistant。留空表示使用范围内的第一个空闲端口（连接 8140–8147，摄像头和音频 8124–8131）。当防火墙规则或容器端口映射需要指定端口时，请填写端口（{port_min}–{port_max}）。\n\n更改在 Home Assistant 重启后生效。已连接的面板会保留添加时获得的连接端口；更改该端口后需重新添加。",
+        "data": {
+          "link_port": "连接端口",
+          "stream_port": "摄像头和音频端口"
+        }
+      }
+    },
+    "error": {
+      "invalid_scene_map": "别名须符合 alias=entity_id 格式（每行一个）。",
+      "invalid_editable_entities": "请选择兼容的数值、选择器或日期/时间实体。",
+      "pairing_nothing_selected": "未做任何更改。勾选复选框以关闭加密。",
+      "invalid_access_codes": "最多 10 个密码，用逗号分隔，每个不超过 32 个字符。",
+      "invalid_advertise_host": "请输入 IPv4 地址（例如 192.168.1.10），或留空。",
+      "invalid_listen_port": "请输入 1024 到 65535 之间的端口，或留空。",
+      "listen_ports_equal": "两个端口必须不同。"
+    },
+    "abort": {
+      "pairing_removed": "已关闭加密。显示屏连接后也会关闭加密。",
+      "pairing_not_paired": "未加密。如需设置，请在显示屏上选择 设置 → 系统 → 安全 → 配对（固件 v0.8.0 及以下为“加密”）。",
+      "pairing_removing": "正在关闭加密。显示屏连接后会关闭加密。",
+      "no_access_entities": "请先在“实体配置”中选择门锁或警报面板。"
+    }
+  },
+  "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "事件",
+            "state": {
+              "press": "按下",
+              "double_press": "双击",
+              "long_press": "长按",
+              "turn_left": "向左旋转",
+              "turn_right": "向右旋转"
+            }
+          },
+          "steps": {
+            "name": "步数"
+          }
+        }
+      }
+    },
+    "camera": {
+      "local_camera": {
+        "name": "摄像头图像"
+      },
+      "rain_radar": {
+        "name": "降雨雷达"
+      }
+    },
+    "select": {
+      "display_theme": {
+        "name": "主题",
+        "state": {
+          "dark": "深色",
+          "light": "浅色",
+          "auto": "自动"
+        }
+      },
+      "display_rotation": {
+        "name": "显示屏旋转",
+        "state": {
+          "0": "0°",
+          "90": "90°",
+          "180": "180°",
+          "270": "270°"
+        }
+      },
+      "view": {
+        "name": "视图"
+      },
+      "sleep_mains": {
+        "name": "显示屏待机延时",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分钟",
+          "15min": "15 分钟",
+          "30min": "30 分钟",
+          "60min": "60 分钟",
+          "never": "从不"
+        }
+      },
+      "wake_word": {
+        "name": "唤醒词",
+        "state": {
+          "okay_nabu": "Okay Nabu",
+          "hey_jarvis": "Hey Jarvis",
+          "hey_mycroft": "Hey Mycroft",
+          "alexa": "Alexa",
+          "hey_home_assistant": "Hey Home Assistant"
+        }
+      },
+      "pipeline": {
+        "name": "助手",
+        "state": {
+          "preferred": "首选"
+        }
+      },
+      "vad_sensitivity": {
+        "name": "结束说话检测",
+        "state": {
+          "default": "默认",
+          "aggressive": "灵敏",
+          "relaxed": "宽松"
+        }
+      },
+      "timer_sound": {
+        "name": "定时器声音",
+        "state": {
+          "rising_three": "三连升音",
+          "kitchen_beep": "厨房提示音",
+          "soft_bell": "柔和铃声",
+          "marimba": "马林巴",
+          "westminster": "威斯敏斯特",
+          "off": "关闭"
+        }
+      },
+      "screensaver_after": {
+        "name": "屏保延时",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分钟",
+          "15min": "15 分钟",
+          "30min": "30 分钟",
+          "60min": "60 分钟",
+          "never": "从不"
+        }
+      },
+      "home_after": {
+        "name": "返回主屏延时",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分钟",
+          "15min": "15 分钟",
+          "30min": "30 分钟",
+          "60min": "60 分钟",
+          "never": "从不"
+        }
+      },
+      "popup_after": {
+        "name": "关闭弹窗延时",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分钟",
+          "15min": "15 分钟",
+          "30min": "30 分钟",
+          "60min": "60 分钟",
+          "never": "从不"
+        }
+      }
+    },
+    "switch": {
+      "local_camera": {
+        "name": "摄像头"
+      },
+      "microphone": {
+        "name": "麦克风"
+      },
+      "display_rotation": {
+        "name": "显示屏旋转"
+      },
+      "display_standby": {
+        "name": "显示屏待机"
+      },
+      "screensaver": {
+        "name": "屏保"
+      }
+    },
+    "binary_sensor": {
+      "encryption": {
+        "name": "加密"
+      },
+      "mqtt_connection": {
+        "name": "连接"
+      }
+    },
+    "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "关闭",
+              "rainbow": "彩虹",
+              "color_cycle": "色彩循环",
+              "breathe": "呼吸",
+              "chase": "追逐",
+              "sparkle": "闪烁",
+              "fire": "火焰"
+            }
+          }
+        }
+      },
+      "display_brightness": {
+        "name": "显示屏亮度"
+      },
+      "screensaver_brightness": {
+        "name": "屏保亮度"
+      }
+    },
+    "number": {
+      "strip_speed": {
+        "name": "{name} 速度"
+      },
+      "display_brightness": {
+        "name": "显示屏亮度"
+      },
+      "timer_volume": {
+        "name": "定时器音量"
+      }
+    },
+    "sensor": {
+      "battery_soc": {
+        "name": "电池电量"
+      },
+      "external_temperature": {
+        "name": "外部温度"
+      }
+    },
+    "assist_satellite": {
+      "assist": {
+        "name": "语音助手"
+      }
+    },
+    "button": {
+      "assist": {
+        "name": "启动语音助手"
+      }
+    },
+    "media_player": {
+      "speaker": {
+        "name": "扬声器"
+      }
+    },
+    "notify": {
+      "messages": {
+        "name": "消息"
+      }
+    }
+  },
+  "exceptions": {
+    "microphone_needs_pairing": {
+      "message": "请在显示屏上开启麦克风，或先加密连接：Home Assistant 只能通过加密连接开启麦克风。"
+    },
+    "assist_unavailable": {
+      "message": "显示屏的麦克风不可用：显示屏离线或未声明该麦克风。"
+    },
+    "assist_not_connected": {
+      "message": "无法访问显示屏的麦克风：加密连接尚未就绪。"
+    },
+    "view_unavailable": {
+      "message": "显示屏离线或其视图目录尚未就绪。"
+    },
+    "invalid_view": {
+      "message": "所选视图已不存在。"
+    },
+    "speaker_not_connected": {
+      "message": "无法访问显示屏的扬声器：加密连接尚未就绪。"
+    }
+  }
+}
