@@ -2437,7 +2437,7 @@ class Tab5Bridge:
     capabilities = merged_capabilities_data(self.entry)
     if supports(capabilities, "timers") and not supports(capabilities, "audio_input"):
       device = dr.async_get(self.hass).async_get_or_create(
-        config_entry_id=self.entry.entry_id, **entry_device_info(self.entry))
+        config_entry_id=self.entry.entry_id, **entry_device_fields(self.entry))
       self._timer_host = PanelTimerHost(self.hass, self.entry, self.base_topic, device.id)
       await self._timer_host.async_start()
     channel = self._command_channel

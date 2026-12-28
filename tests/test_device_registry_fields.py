@@ -127,6 +127,28 @@ class DeviceRegistryFieldsTests(unittest.TestCase):
     self.assertEqual(info.model, "Tab5")
     self.assertIsNone(info.manufacturer)
 
+  def test_no_module_unpacks_or_reads_a_device_info_like_a_dict(self):
+    # The timers of a panel without a microphone still did (issue #29).
+    def is_info(node):
+      return (isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "entry_device_info")
+
+    found = []
+    for path in sorted(ROOT.glob("*.py")):
+      tree = ast.parse(path.read_text(encoding="utf-8"))
+      named = {target.id for node in ast.walk(tree) if isinstance(node, ast.Assign) and is_info(node.value)
+               for target in node.targets if isinstance(target, ast.Name)}
+
+      def read(node):
+        return is_info(node) or (isinstance(node, ast.Name) and node.id in named)
+
+      for node in ast.walk(tree):
+        if (isinstance(node, ast.keyword) and node.arg is None and read(node.value)
+            or isinstance(node, ast.Dict) and any(key is None and read(value) for key, value in zip(node.keys, node.values))
+            or isinstance(node, ast.Subscript) and read(node.value)
+            or isinstance(node, ast.Attribute) and node.attr in ("get", "keys", "items", "values") and read(node.value)):
+          found.append(f"{path.name}:{getattr(node, 'lineno', getattr(node, 'value', node).lineno)}")
+    self.assertEqual(found, [])
+
 
 if __name__ == "__main__":
   unittest.main()
