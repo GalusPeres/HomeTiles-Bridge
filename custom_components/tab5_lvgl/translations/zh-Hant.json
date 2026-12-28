@@ -1,0 +1,474 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "新增面板",
+        "description": "您要如何新增面板？",
+        "menu_options": {
+          "link_ip": "透過 IP 位址新增面板（直接連線）",
+          "manual": "透過 MQTT 手動新增"
+        }
+      },
+      "link_ip": {
+        "title": "透過 IP 位址新增面板",
+        "description": "請先在面板上按下「配對」（設定 > 系統 > 安全性），然後在此輸入其 IP 位址。面板會在 設定 > WiFi 下顯示該位址。提示：請在路由器中為面板指派固定 IP 位址。",
+        "data": {
+          "host": "面板 IP 位址",
+          "advertise_host": "面板連線 Home Assistant 所用位址（選填）"
+        },
+        "data_description": {
+          "host": "例如 192.168.1.50",
+          "advertise_host": "僅當面板無法連線至 Home Assistant 自行偵測的位址時填寫，例如 Home Assistant 執行於未使用主機網路的容器中。請輸入面板可連線至 Home Assistant 的 IPv4 位址。"
+        }
+      },
+      "manual": {
+        "title": "透過 MQTT 手動新增",
+        "description": "設定新的 HomeTiles 面板。",
+        "data": {
+          "base_topic": "MQTT 基礎主題",
+          "ha_prefix": "HA 實體前綴",
+          "device_name": "裝置名稱（選填）",
+          "manufacturer": "製造商（選填）",
+          "model": "型號（選填）"
+        }
+      },
+      "zeroconf_confirm": {
+        "title": "發現面板",
+        "description": "在網路上的 {host} 發現 **{name}**（{model}）。HomeTiles Bridge 會將下方 MQTT 憑證傳送給面板，面板隨後會重新啟動。主機與連接埠已自動預填。若 MQTT broker 需要登入憑證，請輸入使用者名稱與密碼。",
+        "data": {
+          "mqtt_host": "MQTT 主機 / IP",
+          "mqtt_port": "MQTT 連接埠",
+          "mqtt_username": "MQTT 使用者名稱",
+          "mqtt_password": "MQTT 密碼",
+          "base_topic": "MQTT 基礎主題",
+          "ha_prefix": "HA 實體前綴",
+          "panel_password": "面板 Web 管理密碼（僅限已設定時）"
+        },
+        "data_description": {
+          "panel_password": "若面板未設定 Web 管理密碼，請留空。該密碼僅用於本次設定，不會被儲存。"
+        }
+      },
+      "discovery_confirm": {
+        "title": "發現面板",
+        "description": "**{name}** 透過 MQTT 宣告自身，基礎主題為 {base_topic}。僅當它是您的面板時才新增。"
+      },
+      "adopt_confirm": {
+        "title": "關聯面板",
+        "description": "**{name}** 透過 MQTT 宣告自身，基礎主題 {base_topic} 已被項目 **{entry}** 使用。僅當它是您的面板時才關聯。"
+      },
+      "pairing_confirm": {
+        "title": "設定加密",
+        "description": "加密現有顯示器 **{name}**。不會新增裝置。\n\n# {number}\n\n僅當顯示器顯示此數字時才確認。",
+        "menu_options": {
+          "pairing_accept": "數字一致：加密",
+          "pairing_reject": "拒絕（保持未加密）"
+        }
+      },
+      "link_confirm": {
+        "title": "找到面板",
+        "description": "面板 **{name}**（{model}，{host}）上已按下配對。它會直接連線至 Home Assistant，無需 MQTT broker。\n\n新增後，面板與此對話框會顯示相同的六位數字。"
+      },
+      "link_number": {
+        "title": "比對數字",
+        "description": "面板 **{name}** 現在顯示一個數字。\n\n# {number}\n\n僅當面板顯示的數字與此完全一致時才確認。接著請在面板上也確認。",
+        "menu_options": {
+          "link_accept": "數字一致：連線",
+          "link_reject": "拒絕"
+        }
+      },
+      "link_switch": {
+        "title": "連接面板",
+        "description": "面板 **{name}**（{host}）上已按下配對。此處已設定該面板，現在改為直接連線至 Home Assistant，不使用 MQTT。其項目、區域、名稱與實體保持不變。\n\n確認後，面板與此對話框會顯示相同的六位數字。"
+      }
+    },
+    "progress": {
+      "link_wait": "面板 **{name}** 正在連線至 Home Assistant。這需要幾秒鐘。",
+      "link_finish": "現在請在面板 **{name}** 上點按「確認」。"
+    },
+    "error": {
+      "topic_already_configured": "已設定使用此 MQTT 主題的面板。",
+      "cannot_connect": "無法連線至面板。請檢查其是否仍在網路上，然後重試。",
+      "mqtt_host_required": "請輸入 MQTT 主機或 IP 位址。",
+      "invalid_port": "請輸入 1 到 65535 之間的有效 MQTT 連接埠。",
+      "invalid_panel_password": "面板拒絕了 Web 管理密碼。",
+      "panel_password_required": "面板的 Web 管理已受密碼保護。請輸入 Web 管理密碼。",
+      "panel_locked": "密碼錯誤次數過多。請等待幾分鐘後重試。",
+      "panel_identity_failed": "裝置無法證明其為使用此密碼的面板。未傳送任何憑證。",
+      "link_unsupported": "面板韌體尚不支援直接連線。請先更新面板。",
+      "invalid_host": "請輸入面板的 IP 位址，例如 192.168.1.50。",
+      "link_press_pair": "面板上未按下配對（或兩分鐘已過）。請先在面板上按下「配對」（設定 > 系統 > 安全性），然後重新送出。",
+      "link_window_closed": "面板不再接受連線。請再次在面板上按下「配對」，並在兩分鐘內新增。",
+      "invalid_advertise_host": "請輸入 IPv4 位址（例如 192.168.1.10），或留空。"
+    },
+    "abort": {
+      "missing_device_id": "發現的裝置未傳送有效識別碼。",
+      "mqtt_not_configured": "Home Assistant 中未設定 MQTT 整合。請先設定 MQTT 整合。",
+      "unsupported_broker": "已設定的 MQTT broker 需要 TLS 或用戶端憑證，面板不支援。請在面板的 Web 介面中手動輸入 broker 憑證。",
+      "mqtt_read_failed": "無法讀取 MQTT 憑證。",
+      "already_configured": "此面板已設定。",
+      "panel_linked": "面板已關聯至現有項目。",
+      "adopt_target_changed": "該項目現在屬於另一個面板或使用了其他基礎主題。",
+      "pairing_done": "已加密。顯示器現在會傳送加密命令。",
+      "pairing_confirmed": "已確認。請在顯示器上也確認。",
+      "pairing_rejected": "已拒絕。顯示器仍以未加密方式連線。",
+      "pairing_expired": "本次嘗試已結束。請再次在顯示器上點按「配對」（韌體 v0.8.0 及以下為「加密」）。",
+      "link_unavailable": "HomeTiles Bridge 的連線服務未執行。詳情請見 Home Assistant 記錄。",
+      "link_failed": "面板未回應或配對已取消。請在面板的 設定 > 系統 > 安全性 中重新配對，或在此再次新增。",
+      "link_rejected": "已拒絕。未新增面板。",
+      "link_press_pair": "請在面板的 設定 > 系統 > 安全性 中按下「配對」，隨後面板會出現在此處。",
+      "link_switched": "完成。面板現已直接連線並加密。",
+      "link_unreachable": "已將位址 {host}:{port} 傳送給面板，但面板未連線至該位址。請檢查面板能否連線至此位址與 TCP 連接埠：網路之間可能有防火牆，或 Home Assistant 執行於未對應此連接埠或使用其他位址的容器中。接著請在面板上重新按下「配對」並再次新增。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "menu_options": {
+          "panel": "面板設定",
+          "entities": "實體設定（所有顯示器）",
+          "access_codes": "門鎖與警報面板密碼（所有顯示器）",
+          "energy": "能源儀表板（所有顯示器）",
+          "security": "安全性：{security}"
+        }
+      },
+      "panel": {
+        "title": "面板設定",
+        "data": {
+          "base_topic": "MQTT 基礎主題",
+          "ha_prefix": "HA 實體前綴",
+          "device_name": "裝置名稱（選填）",
+          "manufacturer": "製造商（選填）",
+          "model": "型號（選填）",
+          "advertise_host": "面板連線 Home Assistant 所用位址（選填）"
+        },
+        "data_description": {
+          "advertise_host": "僅當面板無法連線至 Home Assistant 自行偵測的位址時填寫。攝影機與音訊串流會立即使用該位址；面板會保留新增時取得的連線位址，如需變更該位址請重新新增。"
+        }
+      },
+      "entities": {
+        "title": "實體設定",
+        "description": "適用於所有顯示器。可開關實體：switch、input_boolean、automation、fan、humidifier、remote 與 siren。自動化會被啟用/停用。情境與腳本會被啟動；按鈕與輸入按鈕會被按一次。",
+        "data": {
+          "sensors": "感應器",
+          "binary_sensors": "二元感應器",
+          "weathers": "天氣",
+          "lights": "燈光",
+          "switches": "開關 / 可開關實體",
+          "media_players": "媒體播放器",
+          "climates": "溫控裝置",
+          "covers": "窗簾",
+          "cameras": "攝影機",
+          "images": "圖片（螢幕保護程式）",
+          "scene_entities": "情境 / 腳本 / 按鈕",
+          "scene_map_text": "動作別名",
+          "numbers": "數值 / 數值輔助元素",
+          "selects": "選取器 / 下拉輔助元素",
+          "datetimes": "日期 / 時間 / 輔助元素",
+          "fans": "風扇",
+          "vacuums": "掃地機器人",
+          "calendars": "日曆",
+          "locks": "門鎖",
+          "alarm_panels": "警報面板",
+          "open_without_code": "允許無需密碼開啟"
+        },
+        "data_description": {
+          "locks": "只能從已配對（加密）且設定了 Web 管理密碼的顯示器操作。密碼由 Home Assistant 驗證；若在「門鎖與警報面板密碼」中設定了密碼，則由 Bridge 驗證。",
+          "alarm_panels": "只能從已配對（加密）且設定了 Web 管理密碼的顯示器操作。密碼由 Home Assistant 驗證；若在「門鎖與警報面板密碼」中設定了密碼，則由 Bridge 驗證。",
+          "open_without_code": "警告：顯示器前的任何人都可以無需密碼解鎖、開啟或撤防這些門鎖與警報面板。僅適用於沒有自帶密碼或使用預設密碼的裝置。"
+        }
+      },
+      "access_codes": {
+        "title": "門鎖與警報面板密碼",
+        "description": "選填。許多裝置會忽略錯誤密碼而不報錯：此時 Home Assistant 會報告成功，顯示器既無法顯示「密碼錯誤」，也無法顯示多次輸入錯誤後的鎖定。在此設定密碼後，Bridge 會自行驗證顯示器輸入的每個密碼，僅將正確的密碼傳給 Home Assistant。多個密碼以逗號分隔。若 Home Assistant 已能報告密碼錯誤，請留空。裝置上的密碼變更後，請同步修改此處。"
+      },
+      "energy": {
+        "title": "能源儀表板",
+        "description": "將 Home Assistant 能源儀表板的資料傳送到裝置。",
+        "data": {
+          "energy_electricity": "電力",
+          "energy_gas": "燃氣",
+          "energy_water": "用水"
+        }
+      },
+      "security": {
+        "title": "加密",
+        "description": "此顯示器已加密（金鑰 ID {key_id}）。",
+        "data": {
+          "remove_pairing": "關閉加密"
+        }
+      },
+      "network": {
+        "title": "網路連接埠",
+        "description": "面板透過這些 TCP 連接埠連線至 Home Assistant。留空表示使用範圍內第一個閒置連接埠（連線 8140–8147，攝影機與音訊 8124–8131）。當防火牆規則或容器連接埠對應需要指定連接埠時，請填寫連接埠（{port_min}–{port_max}）。\n\n變更在 Home Assistant 重新啟動後生效。已連線的面板會保留新增時取得的連線連接埠；變更該連接埠後需重新新增。",
+        "data": {
+          "link_port": "連線連接埠",
+          "stream_port": "攝影機與音訊連接埠"
+        }
+      }
+    },
+    "error": {
+      "invalid_scene_map": "別名須符合 alias=entity_id 格式（每行一個）。",
+      "invalid_editable_entities": "請選擇相容的數值、選取器或日期/時間實體。",
+      "pairing_nothing_selected": "未做任何變更。勾選方塊以關閉加密。",
+      "invalid_access_codes": "最多 10 個密碼，以逗號分隔，每個不超過 32 個字元。",
+      "invalid_advertise_host": "請輸入 IPv4 位址（例如 192.168.1.10），或留空。",
+      "invalid_listen_port": "請輸入 1024 到 65535 之間的連接埠，或留空。",
+      "listen_ports_equal": "兩個連接埠必須不同。"
+    },
+    "abort": {
+      "pairing_removed": "已關閉加密。顯示器連線後也會關閉加密。",
+      "pairing_not_paired": "未加密。如需設定，請在顯示器上選擇 設定 → 系統 → 安全性 → 配對（韌體 v0.8.0 及以下為「加密」）。",
+      "pairing_removing": "正在關閉加密。顯示器連線後會關閉加密。",
+      "no_access_entities": "請先在「實體設定」中選擇門鎖或警報面板。"
+    }
+  },
+  "entity": {
+    "event": {
+      "panel_input": {
+        "state_attributes": {
+          "event_type": {
+            "name": "事件",
+            "state": {
+              "press": "按下",
+              "double_press": "雙擊",
+              "long_press": "長按",
+              "turn_left": "向左旋轉",
+              "turn_right": "向右旋轉"
+            }
+          },
+          "steps": {
+            "name": "步數"
+          }
+        }
+      }
+    },
+    "camera": {
+      "local_camera": {
+        "name": "攝影機影像"
+      },
+      "rain_radar": {
+        "name": "降雨雷達"
+      }
+    },
+    "select": {
+      "display_theme": {
+        "name": "主題",
+        "state": {
+          "dark": "深色",
+          "light": "淺色",
+          "auto": "自動"
+        }
+      },
+      "display_rotation": {
+        "name": "顯示器旋轉",
+        "state": {
+          "0": "0°",
+          "90": "90°",
+          "180": "180°",
+          "270": "270°"
+        }
+      },
+      "view": {
+        "name": "檢視"
+      },
+      "sleep_mains": {
+        "name": "顯示器待機延遲",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分鐘",
+          "15min": "15 分鐘",
+          "30min": "30 分鐘",
+          "60min": "60 分鐘",
+          "never": "永不"
+        }
+      },
+      "wake_word": {
+        "name": "喚醒詞",
+        "state": {
+          "okay_nabu": "Okay Nabu",
+          "hey_jarvis": "Hey Jarvis",
+          "hey_mycroft": "Hey Mycroft",
+          "alexa": "Alexa",
+          "hey_home_assistant": "Hey Home Assistant"
+        }
+      },
+      "pipeline": {
+        "name": "助理",
+        "state": {
+          "preferred": "首選"
+        }
+      },
+      "vad_sensitivity": {
+        "name": "結束說話偵測",
+        "state": {
+          "default": "預設",
+          "aggressive": "靈敏",
+          "relaxed": "寬鬆"
+        }
+      },
+      "timer_sound": {
+        "name": "計時器聲音",
+        "state": {
+          "rising_three": "三連升音",
+          "kitchen_beep": "廚房提示音",
+          "soft_bell": "柔和鈴聲",
+          "marimba": "馬林巴",
+          "westminster": "西敏寺",
+          "off": "關閉"
+        }
+      },
+      "screensaver_after": {
+        "name": "螢幕保護程式延遲",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分鐘",
+          "15min": "15 分鐘",
+          "30min": "30 分鐘",
+          "60min": "60 分鐘",
+          "never": "永不"
+        }
+      },
+      "home_after": {
+        "name": "返回主畫面延遲",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分鐘",
+          "15min": "15 分鐘",
+          "30min": "30 分鐘",
+          "60min": "60 分鐘",
+          "never": "永不"
+        }
+      },
+      "popup_after": {
+        "name": "關閉彈出視窗延遲",
+        "state": {
+          "5s": "5 秒",
+          "15s": "15 秒",
+          "30s": "30 秒",
+          "60s": "60 秒",
+          "5min": "5 分鐘",
+          "15min": "15 分鐘",
+          "30min": "30 分鐘",
+          "60min": "60 分鐘",
+          "never": "永不"
+        }
+      }
+    },
+    "switch": {
+      "local_camera": {
+        "name": "攝影機"
+      },
+      "microphone": {
+        "name": "麥克風"
+      },
+      "display_rotation": {
+        "name": "顯示器旋轉"
+      },
+      "display_standby": {
+        "name": "顯示器待機"
+      },
+      "screensaver": {
+        "name": "螢幕保護程式"
+      }
+    },
+    "binary_sensor": {
+      "encryption": {
+        "name": "加密"
+      },
+      "mqtt_connection": {
+        "name": "連線"
+      }
+    },
+    "light": {
+      "panel_strip": {
+        "state_attributes": {
+          "effect": {
+            "state": {
+              "off": "關閉",
+              "rainbow": "彩虹",
+              "color_cycle": "色彩循環",
+              "breathe": "呼吸",
+              "chase": "追逐",
+              "sparkle": "閃爍",
+              "fire": "火焰"
+            }
+          }
+        }
+      },
+      "display_brightness": {
+        "name": "顯示器亮度"
+      },
+      "screensaver_brightness": {
+        "name": "螢幕保護程式亮度"
+      }
+    },
+    "number": {
+      "strip_speed": {
+        "name": "{name} 速度"
+      },
+      "display_brightness": {
+        "name": "顯示器亮度"
+      },
+      "timer_volume": {
+        "name": "計時器音量"
+      }
+    },
+    "sensor": {
+      "battery_soc": {
+        "name": "電池電量"
+      },
+      "external_temperature": {
+        "name": "外部溫度"
+      }
+    },
+    "assist_satellite": {
+      "assist": {
+        "name": "語音助理"
+      }
+    },
+    "button": {
+      "assist": {
+        "name": "啟動語音助理"
+      }
+    },
+    "media_player": {
+      "speaker": {
+        "name": "喇叭"
+      }
+    },
+    "notify": {
+      "messages": {
+        "name": "訊息"
+      }
+    }
+  },
+  "exceptions": {
+    "microphone_needs_pairing": {
+      "message": "請在顯示器上開啟麥克風，或先加密連線：Home Assistant 只能透過加密連線開啟麥克風。"
+    },
+    "assist_unavailable": {
+      "message": "顯示器的麥克風不可用：顯示器離線或未宣告該麥克風。"
+    },
+    "assist_not_connected": {
+      "message": "無法存取顯示器的麥克風：加密連線尚未就緒。"
+    },
+    "view_unavailable": {
+      "message": "顯示器離線或其檢視目錄尚未就緒。"
+    },
+    "invalid_view": {
+      "message": "所選檢視已不存在。"
+    },
+    "speaker_not_connected": {
+      "message": "無法存取顯示器的喇叭：加密連線尚未就緒。"
+    }
+  }
+}
