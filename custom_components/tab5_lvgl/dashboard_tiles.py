@@ -377,8 +377,10 @@ KINDS: dict[str, Kind] = {
                            "invert_grid": switch("invert_grid", "flow_grid_invert", "The grid's sensor counts the other way"),
                            "invert_battery": switch("invert_battery", "flow_battery_invert",
                                                     "The battery's sensor counts the other way")}),
-    "weather": Kind(12, "The weather now and as many days as fit the width.", "weather_entity", "weathers",
-                    half_height=False, size=(2, 2), least=(1, 1), options={
+    "weather": Kind(12, "The weather now and as many days or hours as fit the width, from 1.5 cells of height.",
+                    "weather_entity", "weathers", half_height=False, size=(2, 2), least=(1, 1), options={
+                        "forecast": choice("forecast", "weather_forecast", "The next days, or the next hours with the "
+                                           "chance of rain", {"days": "days", "hours": "hours"}),
                         "temperature_sensor": entity("temperature_sensor", "weather_temperature_sensor",
                                                      "Your own outdoor sensor for the current temperature", ("sensor",)),
                         "humidity_sensor": entity("humidity_sensor", "weather_humidity_sensor",
@@ -420,7 +422,7 @@ KINDS: dict[str, Kind] = {
     "datetime": Kind(23, "Sets a time or a date.", "datetime_entity", "datetimes",
                      options={"value_size": EDIT_SIZE, "popup": popup()}),
     "media": Kind(15, "A media player with cover, title and controls. The tile can take the cover's colors.",
-                  "media_entity", "media", half_height=False, size=(3, 2), least=(2, 2), most=(3, 3), options={
+                  "media_entity", "media", half_height=False, size=(3, 2), least=(2, 1.5), most=(3, 3), options={
                       "volume": switch("volume", "media_volume", "A volume button on the tile"),
                       "more_buttons": switch("more_buttons", "media_more", "On/off, stop, shuffle and repeat behind three dots"),
                       "popup_layout": choice("popup_layout", "media_layout", "Where the popup shows the cover",
@@ -545,6 +547,8 @@ def form_of(tile: Tile) -> Form:
         form["weather_temperature_sensor"] = _said(tile, "weather_temperature_sensor")
         form["weather_humidity_sensor"] = _said(tile, "weather_humidity_sensor")
         form["weather_colored_icons"] = "0" if int(tile.get("sensor_display_mode") or 0) == 1 else "1"
+        # A firmware before v0.9.14b36 has no hours and keeps ignoring the field.
+        form["weather_forecast"] = "hours" if int(_said(tile, "sensor_decimals", 0) or 0) == 1 else "days"
     elif name == "media":
         form["media_layout"] = "1" if int(tile.get("sensor_display_mode") or 0) == 1 else "0"
         _bits(form, tile, {"media_volume": 1, "media_more": 2})
