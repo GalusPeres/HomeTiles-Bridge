@@ -11,7 +11,7 @@
       },
       "link_ip": {
         "title": "通过 IP 地址添加面板",
-        "description": "先在面板上按“Pair”（Settings > System > Security），然后在此输入其 IP 地址。面板会在 Settings > WiFi 下显示该地址。提示：请在路由器中为面板分配固定 IP 地址。",
+        "description": "先在面板上按“Pair（配对）”（Settings > System > Security，设置 > 系统 > 安全），然后在此输入其 IP 地址。面板会在 Settings > WiFi（设置 > WiFi）下显示该地址。提示：请在路由器中为面板分配固定 IP 地址。",
         "data": {
           "host": "面板 IP 地址",
           "advertise_host": "面板访问 Home Assistant 所用地址（可选）"
@@ -66,7 +66,7 @@
       },
       "link_confirm": {
         "title": "找到面板",
-        "description": "面板 **{name}**（{model}，{host}）上已按下“Pair”。它将直接连接 Home Assistant，无需 MQTT broker。\n\n添加后，面板和此对话框会显示相同的六位数字。"
+        "description": "面板 **{name}**（{model}，{host}）上已按下“Pair（配对）”。它将直接连接 Home Assistant，无需 MQTT broker。\n\n添加后，面板和此对话框会显示相同的六位数字。"
       },
       "link_number": {
         "title": "比对数字",
@@ -78,12 +78,12 @@
       },
       "link_switch": {
         "title": "连接面板",
-        "description": "面板 **{name}**（{host}）上已按下“Pair”。此处已设置该面板，现在改为直接连接 Home Assistant，不使用 MQTT。其条目、区域、名称和实体保持不变。\n\n确认后，面板和此对话框会显示相同的六位数字。"
+        "description": "面板 **{name}**（{host}）上已按下“Pair（配对）”。此处已设置该面板，现在改为直接连接 Home Assistant，不使用 MQTT。其条目、区域、名称和实体保持不变。\n\n确认后，面板和此对话框会显示相同的六位数字。"
       }
     },
     "progress": {
       "link_wait": "面板 **{name}** 正在连接 Home Assistant。这需要几秒钟。",
-      "link_finish": "现在请在面板 **{name}** 上点按“Confirm”。"
+      "link_finish": "现在请在面板 **{name}** 上点按“Confirm（确认）”。"
     },
     "error": {
       "topic_already_configured": "已配置使用此 MQTT 主题的面板。",
@@ -96,8 +96,8 @@
       "panel_identity_failed": "设备无法证明其是使用此密码的面板。未发送任何凭据。",
       "link_unsupported": "面板固件尚不支持直接连接。请先更新面板。",
       "invalid_host": "请输入面板的 IP 地址，例如 192.168.1.50。",
-      "link_press_pair": "面板上未按下“Pair”（或两分钟已过）。请先在面板上按“Pair”（Settings > System > Security），然后重新提交。",
-      "link_window_closed": "面板不再接受连接。请再次在面板上按“Pair”，并在两分钟内添加。",
+      "link_press_pair": "面板上未按下“Pair（配对）”（或两分钟已过）。请先在面板上按“Pair（配对）”（Settings > System > Security，设置 > 系统 > 安全），然后重新提交。",
+      "link_window_closed": "面板不再接受连接。请再次在面板上按“Pair（配对）”，并在两分钟内添加。",
       "invalid_advertise_host": "请输入 IPv4 地址（例如 192.168.1.10），或留空。"
     },
     "abort": {
@@ -111,13 +111,13 @@
       "pairing_done": "已加密。显示屏现在发送加密命令。",
       "pairing_confirmed": "已确认。请在显示屏上也确认。",
       "pairing_rejected": "已拒绝。显示屏仍以未加密方式连接。",
-      "pairing_expired": "本次尝试已结束。请再次在显示屏上点按“Pair”（固件 v0.8.0 及以下为“Encrypt”）。",
+      "pairing_expired": "本次尝试已结束。请再次在显示屏上点按“Pair（配对）”（固件 v0.8.0 及以下为“Encrypt（加密）”）。",
       "link_unavailable": "HomeTiles Bridge 的连接服务未运行。详情请见 Home Assistant 日志。",
-      "link_failed": "面板未响应或配对已取消。请在面板的 Settings > System > Security 中重新配对，或在此再次添加。",
+      "link_failed": "面板未响应或配对已取消。请在面板的 Settings > System > Security（设置 > 系统 > 安全）中重新配对，或在此再次添加。",
       "link_rejected": "已拒绝。未添加面板。",
-      "link_press_pair": "请在面板的 Settings > System > Security 中按“Pair”，随后面板会出现在此处。",
+      "link_press_pair": "请在面板的 Settings > System > Security（设置 > 系统 > 安全）中按“Pair（配对）”，随后面板会出现在此处。",
       "link_switched": "完成。面板现已直接连接并加密。",
-      "link_unreachable": "已向面板发送地址 {host}:{port}，但面板未连接该地址。请检查面板能否访问此地址和 TCP 端口：网络之间可能有防火墙，或 Home Assistant 运行于未映射该端口或使用其他地址的容器中。然后在面板上重新按“Pair”并再次添加。"
+      "link_unreachable": "已向面板发送地址 {host}:{port}，但面板未连接该地址。请检查面板能否访问此地址和 TCP 端口：网络之间可能有防火墙，或 Home Assistant 运行于未映射该端口或使用其他地址的容器中。然后在面板上重新按“Pair（配对）”并再次添加。"
     }
   },
   "options": {
@@ -217,7 +217,7 @@
     },
     "abort": {
       "pairing_removed": "已关闭加密。显示屏连接后也会关闭加密。",
-      "pairing_not_paired": "未加密。如需设置，请在显示屏上选择 Settings → System → Security → Pair（固件 v0.8.0 及以下为“Encrypt”）。",
+      "pairing_not_paired": "未加密。如需设置，请在显示屏上选择 Settings → System → Security → Pair（设置 → 系统 → 安全 → 配对）（固件 v0.8.0 及以下为“Encrypt（加密）”）。",
       "pairing_removing": "正在关闭加密。显示屏连接后会关闭加密。",
       "no_access_entities": "请先在“实体配置”中选择门锁或警报面板。"
     }
@@ -445,7 +445,7 @@
         "name": "夜间亮度"
       },
       "night_touch_brightness": {
-        "name": "夜间触摸时亮度"
+        "name": "夜间触摸亮度"
       },
       "strip_speed": {
         "name": "{name} 速度"
