@@ -127,6 +127,10 @@ HISTORY_RESPONSE_SUFFIX = "history/response"
 ENERGY_REQUEST_SUFFIX = "energy/request"
 ENERGY_RESPONSE_SUFFIX = "energy/response"
 WEATHER_REQUEST_SUFFIX = "weather/request"
+# Home Assistant's clock for a panel without the internet (firmware from
+# v0.9.14b38, HomeTiles #211).
+TIME_REQUEST_SUFFIX = "time/request"
+TIME_RESPONSE_SUFFIX = "time/response"
 
 CONF_NUMBERS = "numbers"
 CONF_SELECTS = "selects"

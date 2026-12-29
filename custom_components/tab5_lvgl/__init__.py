@@ -203,6 +203,8 @@ from .const import (
   HISTORY_RESPONSE_SUFFIX,
   PAIRING_UNIQUE_ID_PREFIX,
   SERVICE_PUBLISH_SNAPSHOT,
+  TIME_REQUEST_SUFFIX,
+  TIME_RESPONSE_SUFFIX,
   WEATHER_REQUEST_SUFFIX,
 )
 from .cover_helpers import (
@@ -321,6 +323,7 @@ from .speaker import (
 )
 from .chime_audio import wav_seconds as chime_seconds
 from .assist import assist_command_topic
+from .panel_clock import PanelClock
 from .panel_messages import messages_command_topic
 from .sound_targets import (
   CHIME_SWITCH,
@@ -1937,6 +1940,12 @@ class Tab5Bridge:
     self.energy_response_topic = (
       f"{CONFIG_TOPIC_ROOT}/{self.device_id}/{ENERGY_RESPONSE_SUFFIX}" if self.device_id else None
     )
+    # The time for a panel without the internet (panel_clock.py).
+    self.time_request_topic = (
+      f"{CONFIG_TOPIC_ROOT}/{self.device_id}/{TIME_REQUEST_SUFFIX}" if self.device_id else None
+    )
+    self._panel_clock = PanelClock()
+    self._unsub_time = None
     self._unsub_state = None
     self._device_ip: str | None = None
     # Camera sound (audio_stream.py): the camera whose sound is wanted, the
@@ -2594,6 +2603,12 @@ class Tab5Bridge:
         self._async_on_energy_request,
       )
       _LOGGER.debug("Tab5 subscribed to energy topic %s", self.energy_request_topic)
+    if self.time_request_topic:
+      self._unsub_time = await mqtt.async_subscribe(
+        self.hass,
+        self.time_request_topic,
+        self._async_on_time_request,
+      )
     self._schedule_config_refresh()
     self._unsub_weather_stop = self.hass.bus.async_listen_once(
       EVENT_HOMEASSISTANT_STOP, self._async_stop_weather_updates
@@ -2695,6 +2710,9 @@ class Tab5Bridge:
     if self._unsub_energy:
       self._unsub_energy()
       self._unsub_energy = None
+    if self._unsub_time:
+      self._unsub_time()
+      self._unsub_time = None
     if self._config_refresh_handles:
       for unsub in self._config_refresh_handles:
         unsub()
@@ -5138,6 +5156,13 @@ class Tab5Bridge:
 
   async def _async_on_refresh_request(self, msg: ReceiveMessage) -> None:
     await self._async_run_gated(self._refresh_gate, "refresh", self._async_handle_request, msg)
+
+  async def _async_on_time_request(self, msg: ReceiveMessage) -> None:
+    """The time for a panel that reaches no time server (panel_clock.py)."""
+    answer = self._panel_clock.answer(bool(msg.retain))
+    if answer is not None:
+      await mqtt.async_publish(
+        self.hass, f"{CONFIG_TOPIC_ROOT}/{self.device_id}/{TIME_RESPONSE_SUFFIX}", answer, qos=0, retain=False)
 
   async def _async_on_energy_request(self, msg: ReceiveMessage) -> None:
     await self._async_run_gated(self._energy_gate, "energy", self._async_handle_energy_request, msg)
