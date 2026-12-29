@@ -66,6 +66,8 @@ class Hass:
         self.config_entries = Entries(list(entries))
         self.config = types.SimpleNamespace(components=set(components))
         self.data = {"tab5_lvgl": {}}
+        if "mqtt" in components:
+            self.data["mqtt"] = object()
         self.broker = BROKER.LinkBroker() if link else None
         if link:
             self.data["tab5_lvgl"]["link"] = types.SimpleNamespace(broker=self.broker)
@@ -96,6 +98,15 @@ class LinkMqttTest(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.fake = FakeMqtt()
         self.mqtt = load_shim(self.fake)
+
+    async def test_discovery_skips_mqtt_without_client_data(self):
+        hass = Hass()
+        del hass.data["mqtt"]
+        unsubscribe = await self.mqtt.async_subscribe(
+            hass, "tab5_lvgl/config/+/bridge", lambda msg: None
+        )
+        self.assertEqual(self.fake.subscribed, [])
+        unsubscribe()
 
     async def test_link_only_publishes_never_reach_mqtt(self):
         hass = Hass(mqtt_entries=[])

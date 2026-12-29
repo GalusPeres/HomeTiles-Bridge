@@ -61,10 +61,10 @@ def link_broker(hass: Any) -> Any:
 
 
 def mqtt_ready(hass: Any) -> bool:
-  """True unless Home Assistant runs without its MQTT integration."""
+  """Check that Home Assistant has loaded MQTT and initialized its data."""
   try:
     components = hass.config.components
-    return "mqtt" in components
+    return "mqtt" in components and "mqtt" in hass.data
   except Exception:  # A test double without a config: assume MQTT.
     return True
 
