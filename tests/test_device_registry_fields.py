@@ -69,6 +69,9 @@ def entry_setup(helpers, registry):
 
   scope = {
     "is_bridge_entry": lambda entry: False,
+    # A panel on the direct link does not wait for MQTT (test_mqtt_start.py).
+    "entry_transport": lambda entry: "link",
+    "TRANSPORT_LINK": "link",
     "dr": SimpleNamespace(async_get=lambda hass: registry),
     "entry_device_info": helpers.entry_device_info,
     "entry_device_fields": getattr(helpers, "entry_device_fields", None),

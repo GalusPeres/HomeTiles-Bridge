@@ -57,7 +57,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.components.camera import async_get_image as async_get_camera_image
 from homeassistant.core import Event, HomeAssistant, ServiceCall, State, callback
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -1097,19 +1097,37 @@ async def async_setup(hass: HomeAssistant, config: Dict[str, Any]) -> bool:
     )
 
   if "_config_unsub" not in domain_data:
-    domain_data["_config_unsub"] = await mqtt.async_subscribe(
-      hass,
-      CONFIG_TOPIC_SUB,
-      _handle_bridge_config,
-    )
+    domain_data["_config_handler"] = _handle_bridge_config
+    await _async_subscribe_announcements(hass)
 
   return True
+
+
+async def _async_subscribe_announcements(hass: HomeAssistant) -> None:
+  """Listen to the panels' announcements, on MQTT too as soon as it is there."""
+  domain_data = hass.data[DOMAIN]
+  on_mqtt = mqtt.mqtt_ready(hass)
+  before = domain_data.get("_config_unsub")
+  if before is not None and (domain_data.get("_config_on_mqtt") or not on_mqtt):
+    return
+  domain_data["_config_on_mqtt"] = on_mqtt
+  domain_data["_config_unsub"] = await mqtt.async_subscribe(
+    hass,
+    CONFIG_TOPIC_SUB,
+    domain_data["_config_handler"],
+  )
+  if before is not None:
+    before()
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
   """Create the bridge instance for a config entry."""
   if is_bridge_entry(entry):
     return await _async_setup_bridge_entry(hass, entry)
+  if entry_transport(entry) != TRANSPORT_LINK:
+    if not await mqtt.async_wait_ready(hass):
+      raise ConfigEntryNotReady("MQTT is set up in Home Assistant, but it has not started yet")
+    await _async_subscribe_announcements(hass)
   device_reg = dr.async_get(hass)
   device = entry_device_fields(entry)
   device_reg.async_get_or_create(config_entry_id=entry.entry_id, **device)

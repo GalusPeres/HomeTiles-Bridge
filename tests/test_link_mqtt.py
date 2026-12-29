@@ -48,8 +48,13 @@ def load_shim(fake):
 class Entries:
     def __init__(self, entries):
         self.entries = entries
+        # Home Assistant's own MQTT entry, the broker.
+        self.mqtt = []
 
-    def async_entries(self, domain):
+    def async_entries(self, domain, include_ignore=True, include_disabled=True):
+        if domain == "mqtt":
+            assert not include_ignore and not include_disabled
+            return self.mqtt
         assert domain == "tab5_lvgl"
         return self.entries
 
@@ -107,6 +112,53 @@ class LinkMqttTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.fake.subscribed, [])
         unsubscribe()
+
+    async def test_a_panel_on_the_link_works_while_mqtt_has_no_client(self):
+        # Issue #31: every entry stayed "Not loaded" although the panel was connected.
+        hass = Hass(mqtt_entries=[])
+        del hass.data["mqtt"]
+        session = Session()
+        hass.broker.attach(session)
+        got = []
+        await self.mqtt.async_subscribe(hass, "hometiles/stat/ip", lambda msg: got.append(msg.payload))
+        hass.broker.panel_publish(session, "hometiles/stat/ip", b"10.0.0.2", False)
+        await asyncio.sleep(0)
+        await self.mqtt.async_publish(hass, "hometiles/cmnd/light", "on")
+        self.assertEqual(got, ["10.0.0.2"])
+        self.assertEqual((self.fake.subscribed, self.fake.published), ([], []))
+        self.assertTrue(self.mqtt.is_connected(hass))
+
+    async def test_a_panel_on_mqtt_waits_for_a_broker_that_is_set_up(self):
+        waited = []
+
+        def waits(result, appears=False):
+            async def wait(hass):
+                waited.append(result)
+                if appears:
+                    hass.data["mqtt"] = object()
+                return result
+            self.fake.async_wait_for_mqtt_client = wait
+
+        # The client is there: nothing to wait for.
+        waits(False)
+        self.assertTrue(await self.mqtt.async_wait_ready(Hass()))
+        # No broker is set up: the panel can still move to the link.
+        hass = Hass()
+        del hass.data["mqtt"]
+        self.assertTrue(await self.mqtt.async_wait_ready(hass))
+        self.assertTrue(await self.mqtt.async_wait_ready(Hass(components=())))
+        self.assertEqual(waited, [])
+        # It is set up and comes up while Home Assistant starts.
+        hass.config_entries.mqtt = [object()]
+        waits(True, appears=True)
+        self.assertTrue(await self.mqtt.async_wait_ready(hass))
+        # It is set up, but does not start: the entry has to be tried again.
+        hass = Hass()
+        del hass.data["mqtt"]
+        hass.config_entries.mqtt = [object()]
+        waits(False)
+        self.assertFalse(await self.mqtt.async_wait_ready(hass))
+        self.assertEqual(waited, [True, False])
 
     async def test_link_only_publishes_never_reach_mqtt(self):
         hass = Hass(mqtt_entries=[])

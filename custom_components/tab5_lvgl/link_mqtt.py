@@ -61,12 +61,36 @@ def link_broker(hass: Any) -> Any:
 
 
 def mqtt_ready(hass: Any) -> bool:
-  """Check that Home Assistant has loaded MQTT and initialized its data."""
+  """Whether MQTT can be used now.
+
+  Home Assistant lists the MQTT integration as loaded before it has a client,
+  and also where nobody set up a broker and another integration only brought it
+  along. Subscribing then fails, and with it took every panel (issue #31).
+  """
   try:
     components = hass.config.components
     return "mqtt" in components and "mqtt" in hass.data
   except Exception:  # A test double without a config: assume MQTT.
     return True
+
+
+async def async_wait_ready(hass: Any) -> bool:
+  """Before a panel on MQTT is set up: False when MQTT is still to come.
+
+  Home Assistant waits for MQTT before it starts this integration, but the
+  broker's entry can fail there and be tried again later. Without one there is
+  nothing to wait for: the panel can still be moved to the direct link.
+  """
+  if mqtt_ready(hass):
+    return True
+  try:
+    entries = hass.config_entries.async_entries("mqtt", include_ignore=False, include_disabled=False)
+  except Exception:  # A test double without config entries.
+    return True
+  wait = getattr(_mqtt, "async_wait_for_mqtt_client", None)
+  if not entries or wait is None:
+    return True
+  return bool(await wait(hass)) and mqtt_ready(hass)
 
 
 def mqtt_wanted(hass: Any) -> bool:
