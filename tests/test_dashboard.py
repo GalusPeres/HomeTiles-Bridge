@@ -708,6 +708,18 @@ class ColorTests(unittest.TestCase):
 
 
 class CatalogueTests(unittest.TestCase):
+    def test_a_camera_keeps_both_intervals(self):
+        """The tile's and the popup's (HomeTiles #215); one from before the second shows the popup at its own."""
+        tile = {"type": 18, "sensor_entity": "camera.door", "sensor_display_mode": 1, "image_slideshow_sec": 60,
+                "key_modifier": 16, "sensor_gauge_min": 5}
+        form = TILES.form_of(tile)
+        self.assertEqual((form["camera_every"], form["camera_large"], form["camera_large_every"]), ("60", "1", "5"))
+        self.assertEqual(TILES.form_of({**tile, "sensor_gauge_min": 0})["camera_large_every"], "60")
+        self.assertEqual(TILES.form_of({**tile, "sensor_gauge_min": 0, "image_slideshow_sec": 1})["camera_large_every"], "10")
+        options = TILES.KINDS["camera"].options
+        options["large_every"].put(form, 20)
+        self.assertEqual((form["camera_every"], form["camera_large_every"]), ("60", "20"))
+
     def test_every_type_is_explained(self):
         for name in TILES.catalogue():
             said = TILES.catalogue(name)

@@ -436,8 +436,10 @@ KINDS: dict[str, Kind] = {
                                      {"fill": "fill", "fit": "fit", "original": "original"}),
                        "opens": choice("opens", "camera_tap", "What a tap opens", {"popup": "0", "full_screen": "1"}),
                        "large_view": choice("large_view", "camera_large", "What the popup and the full screen show. live: "
-                                            "the video. picture: a still image every so many seconds (every), not with "
-                                            "shows: live", {"live": "0", "picture": "1"}),
+                                            "the video. picture: a still image every so many seconds (large_every)",
+                                            {"live": "0", "picture": "1"}),
+                       "large_every": number("large_every", "camera_large_every", "Seconds between two still images in the "
+                                             "popup and the full screen", 3, 60),
                        "transparency": number("transparency", "camera_transparency", "Of the head over the picture, percent",
                                               0, 100),
                        "head": choice("head", "camera_head", "Color of the head over the picture",
@@ -612,6 +614,8 @@ def _camera_form(tile: Tile) -> Form:
     marks = int(tile.get("key_modifier") or 0)
     every = int(tile.get("image_slideshow_sec") or 0)
     shows_picture = int(tile.get("sensor_display_mode") or 0) == 1
+    # The popup's own interval; a tile from before it had one shows it at its own.
+    large_every = int(tile.get("sensor_gauge_min") or 0)
     return {
         "camera_entries": _said(tile, "camera_entries"),
         "camera_shows": "last" if marks & 8 else "first",
@@ -622,6 +626,7 @@ def _camera_form(tile: Tile) -> Form:
         "camera_head": "light" if marks & 2 else "dark" if marks & 4 else "",
         "camera_tap": "1" if marks & 1 else "0",
         "camera_large": "1" if marks & 16 else "0",
+        "camera_large_every": str(large_every if 3 <= large_every <= 60 else every if every >= 3 else 10),
     }
 
 
