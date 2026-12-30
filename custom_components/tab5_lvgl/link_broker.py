@@ -151,11 +151,15 @@ class LinkBroker:
 
   def detach(self, session: PanelSession) -> None:
     """Remove a panel that left; a session panel publishes its last will."""
+    # Its subscriptions end in any case: a panel that restarts connects again
+    # before its old connection is found dead, and that one's camera pictures
+    # and video went on for nobody.
+    for topic in list(session.subscriptions):
+      self._tell(session, topic, False)
+    session.subscriptions.clear()
     if self._sessions.get(session.device_id) is not session:
       return  # Already replaced by a newer connection.
     del self._sessions[session.device_id]
-    for topic in list(session.subscriptions):
-      self._tell(session, topic, False)
     if session.mode == MODE_SESSION:
       self._from_panel(f"{session.base}/{CONNECTED_LEAF}", b"0", True)
 

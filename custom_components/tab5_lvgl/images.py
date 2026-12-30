@@ -217,6 +217,8 @@ class ImageService:
     self._published: Dict[str, str] = {}
     self._tasks: Dict[str, asyncio.Task] = {}
     self._refreshers: Dict[str, asyncio.Task] = {}
+    # When a topic's camera still was loaded last, kept while it counts.
+    self._loaded: Dict[str, float] = {}
     self._again: Set[str] = set()
     self._sources: "OrderedDict[str, bytes]" = OrderedDict()
     self._stop = broker.add_subscription_listener(self._on_subscription)
@@ -238,13 +240,11 @@ class ImageService:
     return {topic: set(sessions) for topic, sessions in self._wants.items()}
 
   def entity_changed(self, entity_id: str) -> None:
-    """An entity's state changed: its pictures are rendered when new. A
-    camera's still keeps to its interval: one whose state or attributes
-    change all the time would load and send a picture each time (HomeTiles
-    #215)."""
+    """An entity's state changed: its pictures are rendered when new (a
+    camera's still only when it is due, _render_topic)."""
     for topic in list(self._wants):
       parsed = parse_image_topic(topic)
-      if parsed and parsed[0] == entity_id and topic not in self._refreshers:
+      if parsed and parsed[0] == entity_id:
         self._schedule(topic)
 
   def recheck(self) -> None:
@@ -359,11 +359,15 @@ class ImageService:
       if self._tasks.get(topic) is asyncio.current_task():
         del self._tasks[topic]
 
-  async def _refresh(self, topic: str, every: float) -> None:
+  async def _refresh(self, topic: str, every: float, first: float) -> None:
+    """A camera's still every so many seconds, the first one after `first`."""
+    wait = first
     try:
       while topic in self._wants:
-        await asyncio.sleep(every)
+        await asyncio.sleep(wait)
+        wait = every
         if topic in self._wants:
+          self._loaded.pop(topic, None)
           self._schedule(topic)
     finally:
       if self._refreshers.get(topic) is asyncio.current_task():
@@ -393,15 +397,29 @@ class ImageService:
     if source is None:
       self._note(topic, "has no picture now", level=logging.DEBUG)
       return
-    if source.refresh > 0 and topic not in self._refreshers:
+    if source.refresh > 0:
       every = float(parsed.every) if parsed.every else source.refresh
       if parsed.live:
         every = min(every, float(CAMERA_REFRESH_MIN_S))
-      self._refreshers[topic] = asyncio.get_running_loop().create_task(self._refresh(topic, every))
+      # Whatever asks for it, a new state or attribute of the camera, a page
+      # that comes back, a panel that connects again: a still younger than its
+      # interval stays, the panel has it from the broker (HomeTiles #215).
+      loop = asyncio.get_running_loop()
+      now = loop.time()
+      for old in [key for key, at in self._loaded.items() if now - at >= CAMERA_REFRESH_MAX_S]:
+        del self._loaded[old]
+      age = now - self._loaded.get(topic, now - every)
+      fresh = age < every and self._broker.retained(topic) is not None
+      if topic not in self._refreshers:
+        self._refreshers[topic] = loop.create_task(self._refresh(topic, every, every - age if fresh else every))
+      if fresh:
+        return
+      self._loaded[topic] = now
     if source.key is not None and self._published.get(topic) == source.key:
       return
     data = await self._load(source)
     if not data:
+      self._loaded.pop(topic, None)
       self._note(topic, "could not load the picture")
       return
     key = source.key or content_key(data)

@@ -313,7 +313,7 @@ class ImageServiceTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.loads.count("camera"), loads, "no reloads once nobody shows it")
         self.assertEqual(self.active_tracks(), [])
 
-    async def test_a_cameras_state_changes_do_not_shorten_its_interval(self):
+    async def test_nothing_shortens_a_cameras_interval(self):
         """HomeTiles #215: every 60 s was asked for, pictures came every few seconds."""
         topic = f"{PREFIX}/camera/door/image/480x480/60s"
         panel = self.attach(Session())
@@ -326,21 +326,72 @@ class ImageServiceTest(unittest.IsolatedAsyncioTestCase):
             await self.settle()
         self.assertEqual(self.loads.count("camera"), 1, "a new state or attribute loads nothing in between")
         self.assertEqual(len(panel.received), 1)
-        # Without a picture so far a state change is the moment to look again.
-        self.broker.panel_unsubscribe(panel, topic)
+        for _ in range(5):
+            self.broker.panel_unsubscribe(panel, topic)
+            self.broker.panel_subscribe(panel, topic)
+            await self.settle()
+        self.assertEqual(self.loads.count("camera"), 1, "nor does a page that comes back")
+        self.assertEqual(len(panel.received), 6, "it shows the last picture at once")
+
+    async def test_a_still_that_was_due_comes_with_the_cameras_return(self):
+        topic = f"{PREFIX}/camera/door/image/480x480/60s"
+        panel = self.attach(Session())
         self.camera_there = False
         self.broker.panel_subscribe(panel, topic)
+        await self.settle()
+        self.assertEqual(self.loads.count("camera"), 0)
+        self.camera_there = True
+        self.change("camera.door")
+        await self.settle()
+        self.assertEqual(self.loads.count("camera"), 1, "no picture so far: at once")
+        # Its interval ends while it is gone (_refresh).
+        self.camera_there = False
+        self.service._loaded.pop(topic)
+        self.service._schedule(topic)
         await self.settle()
         self.assertEqual(self.loads.count("camera"), 1)
         self.camera_there = True
         self.change("camera.door")
+        self.change("camera.door")
         await self.settle()
-        self.assertEqual(self.loads.count("camera"), 2, "the camera came back")
+        self.assertEqual(self.loads.count("camera"), 2, "one was due while it was gone, and only one")
+
+    async def test_a_page_that_comes_back_keeps_the_rhythm(self):
+        waits = []
+
+        async def record(topic, every, first):
+            waits.append((every, round(first, 1)))
+        self.service._refresh = record
+        topic = f"{PREFIX}/camera/door/image/480x480/60s"
+        panel = self.attach(Session())
+        self.broker.panel_subscribe(panel, topic)
+        await self.settle()
+        self.service._loaded[topic] -= 45
+        self.broker.panel_unsubscribe(panel, topic)
+        self.broker.panel_subscribe(panel, topic)
+        await self.settle()
+        self.assertEqual(waits, [(60.0, 60.0), (60.0, 15.0)], "the next one 60 s after the last, not after the return")
+
+    async def test_a_panel_that_connects_again_leaves_no_requests_behind(self):
+        """Its old connection is found dead only after the new one is there."""
+        topic = f"{PREFIX}/camera/door/image/480x480"
+        old, new = Session(), Session()
+        self.attach(old)
+        self.broker.panel_subscribe(old, topic)
+        await self.settle()
+        self.attach(new)
+        self.broker.detach(old)
+        self.assertEqual(self.service.wanted(), {})
+        self.assertEqual(self.active_tracks(), [])
+        self.broker.panel_subscribe(new, topic)
+        await self.settle()
+        self.assertEqual({topic: {new}}, self.service.wanted())
 
     async def test_a_topic_sets_the_cameras_interval_and_the_placement(self):
         intervals = []
 
-        async def record(topic, every):
+        async def record(topic, every, first):
+            self.assertEqual(first, every)
             intervals.append((topic, every))
         self.service._refresh = record
         panel = self.attach(Session())
