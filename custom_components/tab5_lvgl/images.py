@@ -238,10 +238,13 @@ class ImageService:
     return {topic: set(sessions) for topic, sessions in self._wants.items()}
 
   def entity_changed(self, entity_id: str) -> None:
-    """An entity's state changed: its pictures are rendered when new."""
+    """An entity's state changed: its pictures are rendered when new. A
+    camera's still keeps to its interval: one whose state or attributes
+    change all the time would load and send a picture each time (HomeTiles
+    #215)."""
     for topic in list(self._wants):
       parsed = parse_image_topic(topic)
-      if parsed and parsed[0] == entity_id:
+      if parsed and parsed[0] == entity_id and topic not in self._refreshers:
         self._schedule(topic)
 
   def recheck(self) -> None:

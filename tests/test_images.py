@@ -179,6 +179,7 @@ class ImageServiceTest(unittest.IsolatedAsyncioTestCase):
         self.url = "https://cdn.example/song-1.jpg"
         self.loads = []
         self.camera_color = (10, 20, 30)
+        self.camera_there = True
         self.image_state = "2026-10-09T10:00:00"
         self.allowed = {"PANEL1": {"media_player.tv", "image.frame", "camera.door"},
                         "PANEL2": {"media_player.tv"}}
@@ -202,6 +203,9 @@ class ImageServiceTest(unittest.IsolatedAsyncioTestCase):
                     return jpeg_source(color=(0, 90, 200))
                 return IMAGES.Source(IMAGES.content_key(state.encode()), load_image)
             if entity_id == "camera.door":
+                if not self.camera_there:
+                    return None
+
                 async def load_still():
                     self.loads.append("camera")
                     return jpeg_source(color=self.camera_color)
@@ -308,6 +312,30 @@ class ImageServiceTest(unittest.IsolatedAsyncioTestCase):
         await self.settle()
         self.assertEqual(self.loads.count("camera"), loads, "no reloads once nobody shows it")
         self.assertEqual(self.active_tracks(), [])
+
+    async def test_a_cameras_state_changes_do_not_shorten_its_interval(self):
+        """HomeTiles #215: every 60 s was asked for, pictures came every few seconds."""
+        topic = f"{PREFIX}/camera/door/image/480x480/60s"
+        panel = self.attach(Session())
+        self.broker.panel_subscribe(panel, topic)
+        await self.settle()
+        self.assertEqual(self.loads.count("camera"), 1, "the first picture at once")
+        for shade in range(5):
+            self.camera_color = (200, 40 * shade, 30)
+            self.change("camera.door")
+            await self.settle()
+        self.assertEqual(self.loads.count("camera"), 1, "a new state or attribute loads nothing in between")
+        self.assertEqual(len(panel.received), 1)
+        # Without a picture so far a state change is the moment to look again.
+        self.broker.panel_unsubscribe(panel, topic)
+        self.camera_there = False
+        self.broker.panel_subscribe(panel, topic)
+        await self.settle()
+        self.assertEqual(self.loads.count("camera"), 1)
+        self.camera_there = True
+        self.change("camera.door")
+        await self.settle()
+        self.assertEqual(self.loads.count("camera"), 2, "the camera came back")
 
     async def test_a_topic_sets_the_cameras_interval_and_the_placement(self):
         intervals = []
