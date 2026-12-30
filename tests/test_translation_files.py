@@ -27,6 +27,9 @@ PANEL_NAMES = {
     "en": ("Pair", "Settings > System > Security"),
     "fr": ("Appairer", "Paramètres > Système > Sécurité"),
     "pl": ("Paruj", "Ustawienia > System > Bezpieczeństwo"),
+    # Only Chinese in the Chinese files, by their translator (#30), although the panel has no Chinese yet.
+    "zh-Hans": ("配对", "设置 > 系统 > 安全"),
+    "zh-Hant": ("配對", "設定 > 系統 > 安全性"),
 }
 
 
@@ -68,6 +71,11 @@ class TranslationFileTests(unittest.TestCase):
             press = _load(language)["config.abort.link_press_pair"]
             self.assertIn(pair, press, language)
             self.assertIn(settings, press, language)
+
+    def test_chinese_names_no_button_in_english(self):
+        for language in ("zh-Hans", "zh-Hant"):
+            for path, text in _load(language).items():
+                self.assertNotRegex(text, r"\b(?:Pair|Encrypt|Settings|Security)\b", f"{language}: {path}")
 
 
 if __name__ == "__main__":
