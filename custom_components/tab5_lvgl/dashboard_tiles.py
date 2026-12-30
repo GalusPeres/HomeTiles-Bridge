@@ -435,6 +435,9 @@ KINDS: dict[str, Kind] = {
                        "fit": choice("fit", "camera_fit", "How the picture fills the tile",
                                      {"fill": "fill", "fit": "fit", "original": "original"}),
                        "opens": choice("opens", "camera_tap", "What a tap opens", {"popup": "0", "full_screen": "1"}),
+                       "large_view": choice("large_view", "camera_large", "What the popup and the full screen show. live: "
+                                            "the video. picture: a still image every so many seconds (every), not with "
+                                            "shows: live", {"live": "0", "picture": "1"}),
                        "transparency": number("transparency", "camera_transparency", "Of the head over the picture, percent",
                                               0, 100),
                        "head": choice("head", "camera_head", "Color of the head over the picture",
@@ -618,6 +621,7 @@ def _camera_form(tile: Tile) -> Form:
         "camera_transparency": _said(tile, "key_code", 0),
         "camera_head": "light" if marks & 2 else "dark" if marks & 4 else "",
         "camera_tap": "1" if marks & 1 else "0",
+        "camera_large": "1" if marks & 16 else "0",
     }
 
 

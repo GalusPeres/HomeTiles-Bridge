@@ -151,6 +151,12 @@ CAMERA_HELD_WRONG_RATE_FRAMES: Final = 30
 CAMERA_OUTPUT_RATE: Final = re.compile(r"Stream #\d+:\d+.*Video: mjpeg.*?[ ,]([\d.]+)(k?) fps\b")
 CAMERA_SESSION_TTL_SECONDS: Final = 30.0
 CAMERA_IMAGE_FAILURE_LIMIT: Final = 10
+# A Camera tile whose popup and full screen show a picture every so many
+# seconds in place of the video (HomeTiles #215): the tile's own bounds
+# (images.py), and how soon a picture that did not come is tried again.
+CAMERA_STILL_EVERY_MIN_S: Final = 3
+CAMERA_STILL_EVERY_MAX_S: Final = 60
+CAMERA_STILL_EVERY_RETRY_S: Final = 10
 # After a popup stream the camera's panel ended: the "stopped" notice follows
 # the TCP close, so the popup does not end on a connection error.
 CAMERA_PANEL_END_STATUS_DELAY_S: Final = 0.5
@@ -312,6 +318,8 @@ class CameraStreamSession:
   # Newest still image fed to FFmpeg; an FFmpeg restart resumes from it
   # instead of the snapshot taken when the popup opened.
   latest_image: bytes | None = None
+  # Only a picture every so many seconds, also of a camera with a stream.
+  still_every: int | None = None
   still_rate_logged: bool = False
   # Set when the camera's panel ended the live session on its display; the
   # popup then gets a neutral "stopped" (on_panel_end) after its stream closed.
@@ -399,6 +407,30 @@ def upright_size(session: Any) -> tuple[int, int]:
   if getattr(session, "view", "popup") == "full" and getattr(session, "rotate", 0) in (90, 270):
     return session.height, session.width
   return session.width, session.height
+
+
+async def async_next_key_frame(hass: HomeAssistant, entity_id: str, timeout: float) -> bytes | None:
+  """The next picture of a camera whose stills come from its stream; None for
+  every other camera, and when none came."""
+  try:
+    from homeassistant.components.camera import helper
+  except ImportError:
+    return None
+  from homeassistant.components import camera as component
+
+  find = getattr(helper, "get_camera_from_entity_id", None)
+  take = getattr(helper, "async_get_stream_image", None) or getattr(component, "async_get_stream_image", None)
+  if find is None or take is None:
+    return None
+  try:
+    camera = find(hass, entity_id)
+    if not getattr(camera, "use_stream_for_stills", False):
+      return None
+    async with asyncio.timeout(timeout):
+      return await take(camera, wait_for_next_keyframe=True)
+  except Exception as err:  # noqa: BLE001 - depends on the camera
+    _LOGGER.debug("HomeTiles camera %s: no new key frame: %s", entity_id, err)
+    return None
 
 
 @dataclass(slots=True)
@@ -1217,6 +1249,19 @@ class CameraStreamManager:
       self._tcp_port = None
       await async_close_server(server, "camera")
 
+  async def _async_get_still_of_now(self, entity_id: str, timeout: int) -> Any:
+    """A camera's still, not older than the request.
+
+    Home Assistant takes the still of a camera that has only a stream from that
+    stream's last key frame. With a minute between two pictures the stream has
+    ended meanwhile, and the frame is the one from the time before: this waits
+    for the next one, and takes what there is when none comes.
+    """
+    content = await async_next_key_frame(self.hass, entity_id, timeout)
+    if content:
+      return SimpleNamespace(content=content)
+    return await self._async_get_still(entity_id, timeout)
+
   async def _async_get_still(self, entity_id: str, timeout: int) -> Any:
     """A camera's still, or an image entity's picture as a JPEG.
 
@@ -1258,6 +1303,7 @@ class CameraStreamManager:
     quality: Any = None,
     box: Any = None,
     also: Any = None,
+    still: Any = None,
   ) -> CameraStreamSession:
     """Resolve a direct stream or a still-image camera into a video session.
 
@@ -1266,26 +1312,42 @@ class CameraStreamManager:
     size. Direct streams keep the requested frame.
 
     also: the panel's other view (_other_view), kept ready for a direct stream.
+
+    still: only a picture every so many seconds, as a camera without a stream
+    is shown, for a tile that asks for it. A camera that has no picture plays
+    its stream.
     """
     view, rotate, fit = self._validate_view(view, rotate, fit)
     window = self._validate_window(window)
     chunk_bytes = self._validate_chunk(chunk)
     jpeg_quality = self._validate_quality(quality)
     width, height, fps = self._validate_stream_request(width, height, fps, view)
-    source: str | None = None
-    try:
-      async with asyncio.timeout(10):
-        source = await async_get_stream_source(self.hass, entity_id)
-    except Exception as err:  # A still-image camera can legitimately reject this.
-      _LOGGER.debug(
-        "HomeTiles camera %s has no direct stream source: %s",
-        entity_id,
-        err,
-      )
-
+    still_every = self._validate_still(still)
     first_image: bytes | None = None
+    if still_every is not None:
+      first_image = await self._async_first_still(entity_id)
+      if first_image is None:
+        _LOGGER.info("HomeTiles camera %s gives no still image; its stream is shown", entity_id)
+        still_every = None
+
+    source: str | None = None
+    if still_every is None:
+      try:
+        async with asyncio.timeout(10):
+          source = await async_get_stream_source(self.hass, entity_id)
+      except Exception as err:  # A still-image camera can legitimately reject this.
+        _LOGGER.debug(
+          "HomeTiles camera %s has no direct stream source: %s",
+          entity_id,
+          err,
+        )
+
     live: Any = None
-    if not source:
+    if still_every is not None:
+      fps = min(fps, CAMERA_STILL_MAX_FPS)
+      if view == "popup":
+        width, height = self._fit_into_box(first_image, box, width, height)
+    elif not source:
       try:
         # No width/height: Home Assistant would rescale the JPEG on its event
         # loop for every fetch; FFmpeg scales and crops in its own process.
@@ -1324,6 +1386,7 @@ class CameraStreamManager:
       expires_at=time.monotonic() + CAMERA_SESSION_TTL_SECONDS,
       stop_event=stop_event,
       live=live,
+      still_every=still_every,
       view=view,
       rotate=rotate,
       fit=fit,
@@ -1425,6 +1488,30 @@ class CameraStreamManager:
     if chunk not in CAMERA_STREAM_CHUNK_SIZES:
       raise ValueError("camera_invalid_stream_request")
     return chunk
+
+  async def _async_first_still(self, entity_id: str) -> bytes | None:
+    """The picture a view of stills opens with: at once the one there is, also
+    an older one (the feeder asks for the next right away), else the first of
+    the camera's stream."""
+    for get in (self._async_get_still, self._async_get_still_of_now):
+      try:
+        image = await get(entity_id, 10)
+      except Exception as err:  # noqa: BLE001 - depends on the camera
+        _LOGGER.debug("HomeTiles camera %s did not provide a still image: %s", entity_id, err)
+        continue
+      if image is not None and image.content:
+        return bytes(image.content)
+    return None
+
+  @staticmethod
+  def _validate_still(still: Any) -> int | None:
+    """The seconds between two pictures the panel asked for, None for the video."""
+    if still is None:
+      return None
+    if (isinstance(still, bool) or not isinstance(still, int)
+        or not CAMERA_STILL_EVERY_MIN_S <= still <= CAMERA_STILL_EVERY_MAX_S):
+      raise ValueError("camera_invalid_stream_request")
+    return still
 
   @staticmethod
   def _validate_quality(quality: Any) -> int | None:
@@ -1786,6 +1873,9 @@ class CameraStreamConnection:
     if session.has_history:
       session.flush_next_frame = True
     request_interval = 1.0 / max(1, min(session.fps, CAMERA_STILL_MAX_FPS))
+    still_every = getattr(session, "still_every", None)
+    if still_every is not None:
+      request_interval = float(still_every)
     failures = 0
     image_task: asyncio.Task | None = None
     request_started = 0.0
@@ -1824,7 +1914,8 @@ class CameraStreamConnection:
             # Full-size image on purpose, see async_create_session: up to
             # 10 fetches per second must not rescale on the event loop.
             image_task = self._manager.hass.async_create_task(
-              self._manager._async_get_still(session.entity_id, 5),
+              self._manager._async_get_still(session.entity_id, 5) if still_every is None
+              else self._manager._async_get_still_of_now(session.entity_id, 10),
               f"HomeTiles camera refresh {session.entity_id}",
             )
           # Without a request ahead (a picked frame) only the repeat wakes it.
@@ -1866,7 +1957,7 @@ class CameraStreamConnection:
               next_request_at = max(
                 next_request_at,
                 request_started + CAMERA_STILL_RETRY_SECONDS,
-              )
+              ) if still_every is None else request_started + min(request_interval, CAMERA_STILL_EVERY_RETRY_S)
               _LOGGER.debug(
                 "HomeTiles camera image refresh failed for %s (%d/%d): %s",
                 session.entity_id,
