@@ -152,6 +152,12 @@ CAMERA_HELD_SOFTWARE_MOST: Final = 2.0
 CAMERA_HELD_MAX_BITS: Final = 2_000_000_000
 # So many pictures in a row at `worst` though they are small: the rate was wrong.
 CAMERA_HELD_WRONG_RATE_FRAMES: Final = 30
+# Kept over a restart of Home Assistant: until v0.9.14b17 each camera's first
+# video after one ran without any limit, 17 KB a picture on an ESP32-S3 that shows
+# 18 of them a second and 24 of 10 KB (user log 2026-12-31).
+CAMERA_RATES_STORE_KEY: Final = "tab5_lvgl.camera_rates"
+CAMERA_RATES_SAVE_DELAY_S: Final = 10
+CAMERA_RATES_MAX: Final = 200
 # "Stream #0:0: Video: mjpeg, ..., q=2-31, 200 kb/s, 25 fps, 25 tbn"
 CAMERA_OUTPUT_RATE: Final = re.compile(r"Stream #\d+:\d+.*Video: mjpeg.*?[ ,]([\d.]+)(k?) fps\b")
 CAMERA_SESSION_TTL_SECONDS: Final = 30.0
@@ -1001,6 +1007,27 @@ class CameraStreamManager:
     # What FFmpeg takes each camera's frame rate for (CAMERA_HELD_MAX_BITS);
     # None: it cannot be told by it.
     self._frame_rates: dict[str, float | None] = {}
+    # Called when one of them changes (the setup saves them).
+    self.on_frame_rates: Callable[[], None] | None = None
+
+  def load_frame_rates(self, stored: Any) -> None:
+    """The rates of the last run; what this one was told already stays."""
+    if not isinstance(stored, dict):
+      return
+    for entity_id, rate in list(stored.items())[:CAMERA_RATES_MAX]:
+      if (
+        isinstance(entity_id, str)
+        and isinstance(rate, (int, float))
+        and not isinstance(rate, bool)
+        and 0 < rate < CAMERA_HELD_MAX_BITS
+      ):
+        self._frame_rates.setdefault(entity_id, float(rate))
+
+  def known_frame_rates(self) -> dict[str, float]:
+    """What is worth keeping. A camera that cannot be told by its rate is tried
+    again after a restart."""
+    known = {entity_id: rate for entity_id, rate in self._frame_rates.items() if rate}
+    return dict(list(known.items())[-CAMERA_RATES_MAX:])
 
   @property
   def tcp_connection(self) -> CameraStreamConnection:
@@ -1021,6 +1048,8 @@ class CameraStreamManager:
       entity_id,
       f"from the next start on ({rate:g} FPS)" if rate else "off, its frame rate is not known",
     )
+    if self.on_frame_rates is not None:
+      self.on_frame_rates()
 
   @staticmethod
   def _broadcast_key(session: CameraStreamSession, jpeg_quality: int) -> tuple[Any, ...]:

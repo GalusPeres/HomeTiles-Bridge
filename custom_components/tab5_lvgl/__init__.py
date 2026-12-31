@@ -268,6 +268,8 @@ from .media_controls import (
 from .audio_stream import async_probe_camera, camera_sound_lead_ms
 from .camera_stream import (
   CAMERA_BRIDGE_PROTOCOL_VERSION,
+  CAMERA_RATES_SAVE_DELAY_S,
+  CAMERA_RATES_STORE_KEY,
   CAMERA_STREAM_DECODE_THREADS,
   CAMERA_STREAM_FPS,
   CAMERA_STREAM_FRAMING,
@@ -882,6 +884,17 @@ def _create_image_service(hass: HomeAssistant, runtime: LinkRuntime) -> ImageSer
   return ImageService(runtime.broker, source=source, render=render, allowed=allowed, track=track, video=video)
 
 
+async def _async_keep_camera_rates(hass: HomeAssistant, manager: CameraStreamManager) -> None:
+  """What FFmpeg takes each camera's frame rate for, kept over a restart: the
+  sizes of a video's pictures are held by it (camera_stream.py)."""
+  store: Store = Store(hass, 1, CAMERA_RATES_STORE_KEY)
+  try:
+    manager.load_frame_rates(await store.async_load())
+  except Exception as err:  # noqa: BLE001 - only the first video of a camera is larger without it
+    _LOGGER.warning("HomeTiles camera rates could not be read: %s", err)
+  manager.on_frame_rates = lambda: store.async_delay_save(manager.known_frame_rates, CAMERA_RATES_SAVE_DELAY_S)
+
+
 def _build_camera_sources(hass: HomeAssistant) -> SourceRegistry:
   """The Bridge's own cameras' connection to Home Assistant (camera_sources.py):
   one for all panels, so they share their pictures and their requests."""
@@ -1045,6 +1058,7 @@ async def async_setup(hass: HomeAssistant, config: Dict[str, Any]) -> bool:
   if "camera_stream_manager" not in domain_data:
     camera_stream_manager = CameraStreamManager(hass)
     domain_data["camera_stream_manager"] = camera_stream_manager
+    await _async_keep_camera_rates(hass, camera_stream_manager)
     try:
       await camera_stream_manager.async_start_tcp_server(
         fixed_port(_bridge_entry_options(hass), CONF_STREAM_PORT))

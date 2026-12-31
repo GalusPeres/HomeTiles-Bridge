@@ -9,6 +9,7 @@ second and 16 of 8 KB.
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import shutil
 import subprocess
@@ -58,6 +59,28 @@ SAID = [
     b"[info] Output #0, image2pipe, to 'pipe:1':",
     b"[info]   Stream #0:0: Video: mjpeg, yuvj420p(pc, progressive), 752x424 [SAR 1:1 DAR 16:9], q=2-31, 200 kb/s, 50 fps, 50 tbn",
 ]
+
+
+SETUP = Path(__file__).resolve().parents[1] / "custom_components/tab5_lvgl/__init__.py"
+
+
+class FakeStore:
+    """Home Assistant's Store, its file a dict that outlives a restart."""
+
+    files: dict = {}
+    broken = False
+
+    def __init__(self, hass, version, key):
+        self.key = key
+
+    async def async_load(self):
+        if FakeStore.broken:
+            raise ValueError("not JSON")
+        return self.files.get(self.key)
+
+    def async_delay_save(self, data, delay):
+        assert 0 < delay < 60
+        self.files[self.key] = data()
 
 
 class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
@@ -121,6 +144,51 @@ class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
         # A rate it cannot be told by.
         self.manager._frame_rates[ENTITY] = 90000.0
         self.assertEqual(await self.command_of(POPUP, FULL), [11, 11])
+
+    async def after_a_restart(self):
+        """A new manager as the setup makes it, with what the last one saved."""
+        tree = ast.parse(SETUP.read_text(encoding="utf-8"))
+        keep = next(n for n in tree.body if isinstance(n, ast.AsyncFunctionDef) and n.name == "_async_keep_camera_rates")
+        body = [ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0), keep]
+        scope = {"Store": FakeStore, "_LOGGER": self.module._LOGGER,
+                 "CAMERA_RATES_STORE_KEY": self.module.CAMERA_RATES_STORE_KEY,
+                 "CAMERA_RATES_SAVE_DELAY_S": self.module.CAMERA_RATES_SAVE_DELAY_S}
+        exec(compile(ast.fix_missing_locations(ast.Module(body=body, type_ignores=[])), str(SETUP), "exec"), scope)
+        manager = self.module.CameraStreamManager(self.manager.hass)
+        await scope["_async_keep_camera_rates"](None, manager)
+        return manager
+
+    async def test_the_rates_outlive_a_restart(self):
+        FakeStore.files = {}
+        first = await self.after_a_restart()
+        self.assertIsNone(first.frame_rate(ENTITY))
+        first.note_frame_rate(ENTITY, 50.0)
+        first.note_frame_rate("camera.b", 25.0)
+        first.note_frame_rate("camera.b", None)  # told by it, it went wrong
+        second = await self.after_a_restart()
+        self.assertEqual((second.frame_rate(ENTITY), second.frame_rate("camera.b")), (50.0, None))
+        # A camera set to another rate meanwhile, and one tried again.
+        second.note_frame_rate(ENTITY, 30.0)
+        second.note_frame_rate("camera.b", 20.0)
+        third = await self.after_a_restart()
+        self.assertEqual((third.frame_rate(ENTITY), third.frame_rate("camera.b")), (30.0, 20.0))
+        # The first video after the restart is held to its size already.
+        self.manager._frame_rates = {}
+        self.manager.load_frame_rates({ENTITY: 50.0})
+        self.assertEqual(await self.command_of(S3_POPUP, S3_FULL, window=2), [(11, 12, 20), (11, 12, 20)])
+
+    async def test_a_store_that_makes_no_sense(self):
+        for stored in (None, [], "x", {ENTITY: "50"}, {ENTITY: True}, {ENTITY: -5}, {ENTITY: float("nan")}, {5: 50.0}):
+            FakeStore.files = {self.module.CAMERA_RATES_STORE_KEY: stored}
+            self.assertEqual((await self.after_a_restart())._frame_rates, {}, stored)
+        FakeStore.files = {self.module.CAMERA_RATES_STORE_KEY: {f"camera.{i}": 25.0 for i in range(500)}}
+        self.assertEqual(len((await self.after_a_restart()).known_frame_rates()), self.module.CAMERA_RATES_MAX)
+        FakeStore.broken = True
+        try:
+            with self.assertLogs(self.module._LOGGER, "WARNING"):
+                self.assertEqual((await self.after_a_restart())._frame_rates, {})
+        finally:
+            FakeStore.broken = False
 
     async def test_the_rate_is_learned_from_the_first_stream(self):
         task = await self.panel("a", POPUP, FULL)
