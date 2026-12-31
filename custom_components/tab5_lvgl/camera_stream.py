@@ -136,6 +136,11 @@ CAMERA_HELD_FULL: Final = HeldPictures(9, 54 * 1024, 20)
 # The ESP32-S3 decodes in software: 15 pictures a second at 8 KB, 12 at 12 KB.
 # Below that a moving picture gets visibly blocky.
 CAMERA_HELD_SOFTWARE: Final = HeldPictures(11, 12 * 1024, 20)
+# That is for 480x270. An 800x480 or 1024x600 panel shows its full screen in its
+# own size since v0.9.14, 2.8 and 4.6 times as many pixels: at most twice as much
+# for them, a KB costs it a millisecond of decoding beside 70 to 110 for the pixels.
+CAMERA_HELD_SOFTWARE_PIXELS: Final = 480 * 270
+CAMERA_HELD_SOFTWARE_MOST: Final = 2.0
 # FFmpeg's own rate control does it, with every picture compressed once as
 # before: 3.0 instead of 2.4 ms for a full screen here. (v0.9.12b3 had every
 # picture that was too large compressed again and again, up to 31 ms; a
@@ -393,13 +398,24 @@ def held_pictures(session: Any) -> HeldPictures | None:
   if getattr(session, "source", None) is None or getattr(session, "jpeg_quality", None):
     return None
   if getattr(session, "software_decoder", False):
-    return CAMERA_HELD_SOFTWARE
+    return _held_in_software(session)
   if (
     getattr(session, "window", 1) < CAMERA_STREAM_MAX_WINDOW
     or getattr(session, "chunk_bytes", CAMERA_STREAM_CHUNK_BYTES) < CAMERA_STREAM_CHUNK_SIZES[-1]
   ):
     return None
   return CAMERA_HELD_FULL if getattr(session, "view", "popup") == "full" else CAMERA_HELD_POPUP
+
+
+def _held_in_software(session: Any) -> HeldPictures:
+  """The ESP32-S3's pictures: the size it can take, larger for a larger panel."""
+  if getattr(session, "view", "popup") != "full":
+    return CAMERA_HELD_SOFTWARE
+  # A 16:9 picture within the panel, as FFmpeg fits it.
+  width, height = upright_size(session)
+  pixels = min(width * width * 9 // 16, height * height * 16 // 9)
+  share = min(max(pixels / CAMERA_HELD_SOFTWARE_PIXELS, 1.0), CAMERA_HELD_SOFTWARE_MOST)
+  return CAMERA_HELD_SOFTWARE._replace(max_bytes=int(CAMERA_HELD_SOFTWARE.max_bytes * share))
 
 
 def upright_size(session: Any) -> tuple[int, int]:

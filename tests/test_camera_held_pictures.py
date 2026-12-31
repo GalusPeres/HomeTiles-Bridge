@@ -104,6 +104,15 @@ class HeldPicturesTest(unittest.IsolatedAsyncioTestCase):
         # The S3, whichever view it asks for first.
         self.assertEqual(await self.command_of(S3_POPUP, S3_FULL, fps=20, window=2), [software, software])
         self.assertEqual(await self.command_of(S3_FULL, S3_POPUP, fps=20, window=2), [software, software])
+        # The larger S3 panels in their own size: 800x480 and, upright, 480x800 turned,
+        # 1024x600 asks for 592 rows. Twice as much for the full screen, not the popup.
+        larger = (11, 24, 20)
+        for full in ([800, 480, 0, "inside"], [800, 480, 180, "inside"], [1024, 592, 0, "inside"]):
+            self.assertEqual(await self.command_of(S3_POPUP, full, window=2), [software, larger])
+            self.assertEqual(await self.command_of(full, S3_POPUP, window=2), [larger, software])
+        self.assertEqual(await self.command_of([480, 480, 180, "inside"], S3_POPUP, window=2), [software, software])
+        # Turned by a quarter the picture is 480 wide: 480x270 as on the small ones.
+        self.assertEqual(await self.command_of([800, 480, 90, "inside"], S3_POPUP, window=2), [software, software])
         # As before: a panel on a slower transport, an older one, one with its own quality.
         self.assertEqual(await self.command_of(POPUP, FULL, window=2), [11, 11])
         self.assertEqual(await self.command_of(POPUP, FULL, chunk=8192), [11, 11])
