@@ -8061,13 +8061,20 @@ _WEATHER_ICON_MAP = {
 }
 
 
+def _weather_icon_name(icon: Any) -> Optional[str]:
+  """A weather icon the panel can draw. Some integrations put their own code
+  there (QWeather "102", HomeTiles #216): None, so the condition gives the icon."""
+  icon = _normalize_mdi_icon_value(icon)
+  return icon if icon and icon.startswith(("mdi:", "weather-")) else None
+
+
 def _apply_forecast_icons(forecast: List[Dict[str, Any]]) -> None:
   for entry in forecast:
     if not isinstance(entry, dict):
       continue
-    icon = entry.get("icon")
-    if isinstance(icon, str) and icon.strip():
+    if _weather_icon_name(entry.get("icon")):
       continue
+    entry.pop("icon", None)
     condition = entry.get("condition") or entry.get("state")
     if not isinstance(condition, str):
       continue
@@ -8097,7 +8104,7 @@ def _extract_forecast_from_result(result: Any, entity_id: str) -> Optional[List[
 def _weather_icon_from_state(state: State, hass: Optional[HomeAssistant] = None) -> Optional[str]:
   if not state:
     return None
-  icon = _extract_mdi_icon(state, hass)
+  icon = _weather_icon_name(_extract_mdi_icon(state, hass))
   if icon:
     return icon
   attrs = state.attributes or {}

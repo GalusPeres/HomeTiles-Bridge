@@ -408,10 +408,11 @@ class ImageService:
       now = loop.time()
       for old in [key for key, at in self._loaded.items() if now - at >= CAMERA_REFRESH_MAX_S]:
         del self._loaded[old]
-      age = now - self._loaded.get(topic, now - every)
-      fresh = age < every and self._broker.retained(topic) is not None
+      loaded = self._loaded.get(topic)
+      fresh = loaded is not None and now - loaded < every and self._broker.retained(topic) is not None
       if topic not in self._refreshers:
-        self._refreshers[topic] = loop.create_task(self._refresh(topic, every, every - age if fresh else every))
+        first = every - (now - loaded) if fresh else every
+        self._refreshers[topic] = loop.create_task(self._refresh(topic, every, first))
       if fresh:
         return
       self._loaded[topic] = now

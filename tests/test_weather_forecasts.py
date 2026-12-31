@@ -26,7 +26,8 @@ def helpers():
     names = {
         "_get_weather_forecast", "_fetch_weather_forecast", "_build_weather_payload",
         "_extract_weather_payload", "_sanitize_forecast_list", "_normalize_weather_value",
-        "_extract_forecast_from_result", "_apply_forecast_icons", "_weather_number",
+        "_extract_forecast_from_result", "_apply_forecast_icons", "_weather_icon_name",
+        "_normalize_mdi_icon_value", "_weather_number",
         "_forecast_entry_local_date", "_forecast_entry_local_datetime",
         "_merge_hourly_precip_into_daily", "_build_daily_forecast_from_hourly",
         "_build_daily_forecast_from_periods", "_compact_daily_forecast", "_compact_hourly_forecast",
