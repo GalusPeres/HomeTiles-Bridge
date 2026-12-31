@@ -1798,6 +1798,44 @@ def _resolve_bridge(hass: HomeAssistant, entry_id: Optional[str]) -> Optional["T
   return next(iter(entries.values()))
 
 
+def _energy_prefs_as_before(prefs: Any) -> Any:
+  """Energy preferences in the form from before Home Assistant 2027.1.
+
+  Home Assistant 2027.1 keeps the sources under "sources" and every device in
+  one "devices" list, each with its resource. The energy readers use the form
+  from before: "energy_sources" and the "device_consumption" lists.
+  """
+  if not isinstance(prefs, dict) or "energy_sources" in prefs or not isinstance(prefs.get("sources"), list):
+    return prefs
+  source_types = {
+    ("electricity", "meter"): "grid",
+    ("electricity", "production"): "solar",
+    ("electricity", "storage"): "battery",
+    ("electricity", "home"): "home",
+    ("gas", "meter"): "gas",
+    ("water", "meter"): "water",
+    ("heat", "meter"): "heat",
+  }
+  device_keys = {
+    "electricity": "device_consumption",
+    "gas": "device_consumption_gas",
+    "water": "device_consumption_water",
+    "heat": "device_consumption_heat",
+  }
+  out = {key: value for key, value in prefs.items() if key not in ("sources", "devices")}
+  out["energy_sources"] = [
+    {**source, "type": source_types[(source.get("resource"), source.get("type"))]}
+    for source in prefs["sources"]
+    if isinstance(source, dict) and (source.get("resource"), source.get("type")) in source_types
+  ]
+  for key in device_keys.values():
+    out[key] = []
+  for device in prefs.get("devices") or []:
+    if isinstance(device, dict) and device.get("resource") in device_keys:
+      out[device_keys[device["resource"]]].append(dict(device))
+  return out
+
+
 class _OpenedCommand:
   """A decrypted panel command, shaped like the MQTT message the handlers read."""
 
@@ -5142,7 +5180,7 @@ class Tab5Bridge:
     except Exception:
       _LOGGER.exception("Tab5 failed to load energy manager")
       return
-    prefs = manager.data
+    prefs = _energy_prefs_as_before(manager.data)
     if not prefs:
       if self._secure_log_due("energy_unconfigured", ENERGY_UNAVAILABLE_LOG_S):
         _LOGGER.warning("Tab5 energy request ignored (no energy preferences configured)")
@@ -7079,7 +7117,7 @@ class Tab5Bridge:
       manager = await async_get_energy_manager(self.hass)
     except Exception:
       return []
-    prefs = manager.data
+    prefs = _energy_prefs_as_before(manager.data)
     if not prefs:
       return []
     sources = prefs.get("energy_sources") or []

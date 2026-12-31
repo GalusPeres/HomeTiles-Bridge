@@ -91,7 +91,8 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
       "CONF_ENERGY_WATER": "energy_water",
     }
     extract({"_async_handle_energy_request", "_async_publish_energy_empty", "_try_parse_json",
-             "_secure_log_due", "_panel_secured", "_energy_categories"}, self.scope)
+             "_secure_log_due", "_panel_secured", "_energy_categories",
+             "_energy_prefs_as_before"}, self.scope)
     self.bridge = types.SimpleNamespace(
       hass=types.SimpleNamespace(data={}, states=types.SimpleNamespace(get=lambda entity_id: None),
                                  config=types.SimpleNamespace(currency="EUR")),
@@ -112,6 +113,21 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(answer["period"], "day")
     self.assertEqual(self.queries[0][0], self.local(2026, 10, 29).astimezone(datetime.timezone.utc))
     self.assertEqual(self.queries[0][2], "hour")
+
+  async def test_the_energy_settings_of_home_assistant_2027_1(self):
+    # HA 2027.1 keeps the sources under "sources", each with its resource.
+    async def get_manager(hass):
+      return types.SimpleNamespace(data={
+        "sources": [{"resource": "electricity", "type": "production", "stat_energy_from": "sensor.pv"},
+                    {"resource": "gas", "type": "meter", "stat_energy_from": "sensor.gas"}],
+        "devices": [{"resource": "electricity", "stat_consumption": "sensor.washer"}],
+        "fixed_costs": [],
+      })
+    self.scope["async_get_energy_manager"] = get_manager
+    answer = await self.request({"period": "day"})
+    ids = {entry["id"]: entry["category"] for entry in answer["entries"]}
+    self.assertEqual(ids.get("sensor.pv"), "solar")
+    self.assertEqual(ids.get("sensor.washer"), "device")
 
   async def test_the_running_hour_from_the_five_minute_statistics(self):
     # User 2026-10-30: the tile's bars stood still. The Recorder has written
