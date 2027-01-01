@@ -115,7 +115,7 @@ A panel on the direct connection with firmware v0.9.14 or newer can be set up fr
 - **Actions:** `tab5_lvgl.get_dashboard`, `set_tile`, `move_tile`, `delete_tile`, `undo_dashboard_change`, `export_dashboard` and `import_dashboard`.
 - **Screenshot:** a button and an image on the panel's device.
 
-[How to connect Claude](https://galusperes.github.io/HomeTiles/home-assistant/#assistant)
+[How to connect an AI](https://galusperes.github.io/ai/)
 
 ### Calendars
 
