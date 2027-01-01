@@ -9,6 +9,7 @@ Claude, ChatGPT and your automations can build the panel's pages, a camera can s
 - **Camera video.** Pictures are held to their size from the first video after a restart on. The full screen of ESP32-S3 panels with 800x480 and 1024x600 gets larger ones (GalusPeres/HomeTiles#188).
 - **Night mode** of a panel can be read and changed with entities of its own (GalusPeres/HomeTiles#75).
 - **Time.** A panel that reaches no time server gets the time from Home Assistant (GalusPeres/HomeTiles#211).
+- **Energy with Home Assistant 2027.1.** That version stores the Energy settings in a new form. Without this update the Energy tile and its list of sources stay empty there (#33).
 - **Weather icons.** Services that send their own icon code, such as QWeather, get the icon of the weather condition (GalusPeres/HomeTiles#216).
 - **Without MQTT** the Bridge starts again (#31). A panel that does use MQTT waits for a broker that starts late.
 - **Home Assistant's warning** about the panel's device information is gone (#29).
@@ -20,8 +21,8 @@ Update through the Marketplace (Settings → Marketplace) and restart Home Assis
 
 ## Validation
 
-1311 automated tests passed, 2 were skipped.
+1316 automated tests passed, 2 were skipped.
 
-Thanks to @tracer99 for the fix for a missing MQTT (#32), and to @PraxiGEN for the Chinese texts (#30).
+Thanks to @tracer99 for the fix for a missing MQTT (#32), to @Rustam751 for the Energy settings of Home Assistant 2027.1 (#33), and to @PraxiGEN for the Chinese texts (#30).
 
 **Full Changelog:** https://github.com/GalusPeres/HomeTiles-Bridge/compare/v0.9.13...v0.9.14

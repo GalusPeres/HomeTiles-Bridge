@@ -272,5 +272,92 @@ class EnergyPeriodTest(unittest.IsolatedAsyncioTestCase):
     self.assertEqual(pv["values"], [1.0, 2.0])
 
 
+# Energy settings as Home Assistant 2026.12 stores them, every kind the Bridge reads.
+OLD_PREFS = {
+  "energy_sources": [
+    {"type": "grid", "stat_energy_from": "sensor.grid_in", "stat_energy_to": "sensor.grid_out",
+     "stat_cost": "sensor.grid_in_cost", "entity_energy_price": None, "number_energy_price": None,
+     "stat_compensation": None, "entity_energy_price_export": None, "number_energy_price_export": 0.08},
+    {"type": "solar", "stat_energy_from": "sensor.pv", "config_entry_solar_forecast": None},
+    {"type": "battery", "stat_energy_from": "sensor.battery_out", "stat_energy_to": "sensor.battery_in"},
+    {"type": "gas", "stat_energy_from": "sensor.gas", "stat_cost": None, "number_energy_price": 0.11},
+    {"type": "water", "stat_energy_from": "sensor.water", "stat_cost": None, "entity_energy_price": "sensor.water_price"},
+    {"type": "home", "stat_energy_to": "sensor.main_panel"},
+    {"type": "heat", "stat_energy_from": "sensor.heat", "stat_cost": None},
+  ],
+  "device_consumption": [{"stat_consumption": "sensor.washer", "name": "Washer"},
+                         {"stat_consumption": "sensor.dryer"}],
+  "device_consumption_gas": [{"stat_consumption": "sensor.stove"}],
+  "device_consumption_water": [{"stat_consumption": "sensor.garden", "name": "Garden"}],
+  "device_consumption_heat": [{"stat_consumption": "sensor.radiator"}],
+  "fixed_costs": [],
+}
+
+
+def prefs_of_2027_1(old: dict) -> dict:
+  """The same settings after Home Assistant's own move to energy store 2.1
+  (source_from_legacy and _async_migrate_func in components/energy/data.py)."""
+  kinds = {"grid": ("electricity", "meter"), "solar": ("electricity", "production"),
+           "battery": ("electricity", "storage"), "home": ("electricity", "home"),
+           "gas": ("gas", "meter"), "water": ("water", "meter"), "heat": ("heat", "meter")}
+  lists = {"device_consumption": "electricity", "device_consumption_gas": "gas",
+           "device_consumption_water": "water", "device_consumption_heat": "heat"}
+  return {
+    "sources": [{**source, "resource": kinds[source["type"]][0], "type": kinds[source["type"]][1]}
+                for source in old["energy_sources"]],
+    "devices": [{"resource": resource, **device} for key, resource in lists.items() for device in old[key]],
+    "fixed_costs": [],
+  }
+
+
+class EnergyStoreFormTest(unittest.IsolatedAsyncioTestCase):
+  """Home Assistant 2027.1 stores the Energy settings in a new form: the values
+  and the list of sources stay the same (Bridge PR #33)."""
+
+  setUp = EnergyPeriodTest.setUp
+  request = EnergyPeriodTest.request
+
+  def use(self, prefs: dict) -> None:
+    async def get_manager(hass):
+      return types.SimpleNamespace(data=prefs)
+    self.scope["async_get_energy_manager"] = get_manager
+
+  async def source_list(self) -> list:
+    self.scope.update({"List": list, "Dict": dict, "Any": object})
+    extract({"_build_energy_meta"}, self.scope)
+    return await self.scope["_build_energy_meta"](self.bridge, None)
+
+  async def test_the_values_are_the_same(self):
+    self.use(OLD_PREFS)
+    before = (await self.request({"period": "day"}))["entries"]
+    self.assertEqual({entry["category"] for entry in before},
+                     {"grid", "solar", "battery", "gas", "water", "device", "device_water", "consumption"})
+    self.use(prefs_of_2027_1(OLD_PREFS))
+    self.assertEqual((await self.request({"period": "day"}))["entries"], before)
+
+  async def test_the_list_of_sources_is_the_same(self):
+    self.use(OLD_PREFS)
+    before = await self.source_list()
+    self.assertIn("sensor.grid_in_cost", {entry["id"] for entry in before})
+    self.assertIn("grid_total", {entry["id"] for entry in before})
+    self.use(prefs_of_2027_1(OLD_PREFS))
+    self.assertEqual(await self.source_list(), before)
+
+  async def test_the_old_form_stays_untouched_and_the_stored_one_too(self):
+    convert = self.scope["_energy_prefs_as_before"]
+    self.assertIs(convert(OLD_PREFS), OLD_PREFS)
+    self.assertIsNone(convert(None))
+    new = prefs_of_2027_1(OLD_PREFS)
+    kept = json.loads(json.dumps(new))
+    convert(new)
+    self.assertEqual(new, kept)
+
+  async def test_unknown_sources_and_devices_do_no_harm(self):
+    self.use({"sources": [{"resource": "hydrogen", "type": "meter", "stat_energy_from": "sensor.h2"}, None,
+                          {"resource": "electricity", "type": "production", "stat_energy_from": "sensor.pv"}],
+              "devices": [None, {"resource": "hydrogen", "stat_consumption": "sensor.cell"}]})
+    self.assertEqual([entry["id"] for entry in await self.source_list()], ["sensor.pv", "consumption_total"])
+
+
 if __name__ == "__main__":
   unittest.main()
