@@ -128,6 +128,7 @@
           "entities": "實體設定（所有顯示器）",
           "access_codes": "門鎖與警報面板密碼（所有顯示器）",
           "energy": "能源儀表板（所有顯示器）",
+          "voice": "語音存取（此面板）",
           "security": "安全性：{security}"
         }
       },
@@ -188,6 +189,18 @@
           "energy_electricity": "電力",
           "energy_gas": "燃氣",
           "energy_water": "用水"
+        }
+      },
+      "voice": {
+        "title": "語音存取",
+        "description": "此面板的語音助理可透過 LLM API「HomeTiles room control」使用哪些內容。請在對話代理中只勾選該 API，在關閉「優先在本機處理指令」的管線中使用它，並為此面板選擇該管線。未選擇任何內容表示沒有裝置。門鎖和警報面板只能讀取。",
+        "data": {
+          "voice_control_areas": "可控制：區域",
+          "voice_control_labels": "可控制：標籤",
+          "voice_control_entities": "可控制：實體",
+          "voice_read_areas": "可讀取：區域",
+          "voice_read_labels": "可讀取：標籤",
+          "voice_read_entities": "可讀取：實體"
         }
       },
       "security": {

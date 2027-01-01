@@ -128,6 +128,7 @@
           "entities": "实体配置（所有显示屏）",
           "access_codes": "门锁和警报面板密码（所有显示屏）",
           "energy": "能源仪表盘（所有显示屏）",
+          "voice": "语音访问（此面板）",
           "security": "安全：{security}"
         }
       },
@@ -188,6 +189,18 @@
           "energy_electricity": "电力",
           "energy_gas": "燃气",
           "energy_water": "用水"
+        }
+      },
+      "voice": {
+        "title": "语音访问",
+        "description": "此面板的语音助手可通过 LLM API“HomeTiles room control”使用哪些内容。请在对话代理中只勾选该 API，在关闭“优先在本地处理命令”的管道中使用它，并为此面板选择该管道。未选择任何内容表示没有设备。门锁和警报面板只能读取。",
+        "data": {
+          "voice_control_areas": "可控制：区域",
+          "voice_control_labels": "可控制：标签",
+          "voice_control_entities": "可控制：实体",
+          "voice_read_areas": "可读取：区域",
+          "voice_read_labels": "可读取：标签",
+          "voice_read_entities": "可读取：实体"
         }
       },
       "security": {
