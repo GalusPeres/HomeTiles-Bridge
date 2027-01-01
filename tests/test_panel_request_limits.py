@@ -112,7 +112,7 @@ class EnergyWithoutDashboardTest(unittest.IsolatedAsyncioTestCase):
       "async_get_energy_manager": get_manager, "statistics_during_period": object(),
     }
     extract({"_async_handle_energy_request", "_async_publish_energy_empty", "_try_parse_json",
-             "_secure_log_due"}, self.scope)
+             "_secure_log_due", "_energy_prefs_as_before"}, self.scope)
     self.bridge = types.SimpleNamespace(
       hass=types.SimpleNamespace(data={}), energy_response_topic="hometiles/energy/response",
       _secure_log_at={})
@@ -194,7 +194,8 @@ class EnergyReleaseTest(unittest.IsolatedAsyncioTestCase):
       "CONF_ENERGY_WATER": "energy_water",
     }
     extract({"_async_handle_energy_request", "_async_publish_energy_empty", "_try_parse_json",
-             "_secure_log_due", "_panel_secured", "_energy_categories"}, self.scope)
+             "_secure_log_due", "_panel_secured", "_energy_categories",
+             "_energy_prefs_as_before"}, self.scope)
     self.bridge = types.SimpleNamespace(
       hass=types.SimpleNamespace(data={}, states=types.SimpleNamespace(get=lambda entity_id: None),
                                  config=types.SimpleNamespace(currency="EUR")),
