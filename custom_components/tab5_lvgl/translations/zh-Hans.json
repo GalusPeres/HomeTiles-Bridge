@@ -504,6 +504,24 @@
     "assist_not_connected": {
       "message": "无法访问显示屏的麦克风：加密连接尚未就绪。"
     },
+    "announcement_not_sent": {
+      "message": "公告无法送达面板：面板离线或加密连接尚未就绪。"
+    },
+    "announcement_not_played": {
+      "message": "面板无法播放公告（{error}）。"
+    },
+    "announcement_unavailable": {
+      "message": "面板无法播放公告：面板离线。"
+    },
+    "announcement_no_speaker": {
+      "message": "没有扬声器播放公告：请在面板的“音频”页面上打开面板的扬声器或用于助手回答的扬声器。"
+    },
+    "announcement_timeout": {
+      "message": "面板未能及时报告已播放公告。"
+    },
+    "assist_announcing": {
+      "message": "面板正在播放公告。请在播放结束后重试。"
+    },
     "view_unavailable": {
       "message": "显示屏离线或其视图目录尚未就绪。"
     },
